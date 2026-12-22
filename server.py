@@ -80,27 +80,43 @@ ALLOWED_GIT_SUBCOMMANDS = {
 AUTH_CODES: dict[str, dict[str, Any]] = {}
 
 
-def _load_host_aliases() -> dict[str, str]:
+def _load_host_aliases() -> dict[str, dict[str, Any]]:
+    """Load SSH host aliases from hosts.json (supports 'user@host' string or {'target': ..., 'port': 22})."""
     if not HOSTS_FILE_PATH.is_file():
         return {}
     try:
         raw = json.loads(HOSTS_FILE_PATH.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            return {str(k).strip().lower(): str(v).strip() for k, v in raw.items() if k and v}
+        if not isinstance(raw, dict):
+            return {}
+        parsed: dict[str, dict[str, Any]] = {}
+        for k, v in raw.items():
+            key = str(k).strip().lower()
+            if not key or not v:
+                continue
+            if isinstance(v, dict) and v.get("target"):
+                parsed[key] = {"target": str(v["target"]).strip(), "port": int(v.get("port", 22))}
+            elif isinstance(v, str):
+                parsed[key] = {"target": v.strip(), "port": 22}
+        return parsed
     except Exception:
-        pass
-    return {}
+        return {}
 
 
-def _resolve_ssh_target(host: str, user: str = "root") -> str:
+def _resolve_ssh_target(host: str, user: str = "root", port: int = 22) -> tuple[str, int]:
     raw = host.strip()
     if "@" in raw:
-        return raw
+        return raw, port
     aliases = _load_host_aliases()
-    resolved = aliases.get(raw.lower(), raw)
-    if "@" in resolved:
-        return resolved
-    return f"{user}@{resolved}" if user else resolved
+    entry = aliases.get(raw.lower())
+    if entry:
+        target = entry["target"]
+        resolved_port = port if port != 22 else entry.get("port", 22)
+    else:
+        target = raw
+        resolved_port = port
+    if "@" not in target and user:
+        target = f"{user}@{target}"
+    return target, resolved_port
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +255,11 @@ _allowed_origins = ["http://127.0.0.1:*", "http://localhost:*"]
 if _public_host:
     _allowed_hosts.extend([_public_host, f"{_public_host}:*"])
     _allowed_origins.append(f"https://{_public_host}")
+for _extra in os.environ.get("EXTRA_ALLOWED_HOSTS", "").split(","):
+    _h = _extra.strip()
+    if _h:
+        _allowed_hosts.append(_h)
+        _allowed_origins.append(f"https://{_h.split(':')[0]}")
 
 mcp = FastMCP(
     name="gemini-wsl-mcp",
@@ -350,33 +371,36 @@ def wsl_shell(command: str, cwd: str = ".", timeout_sec: int = 180) -> str:
 
 
 @mcp.tool()
-def tailscale_hosts() -> str:
-    """List configured Tailscale SSH host aliases (from hosts.json) and tailscale status if installed."""
+def list_hosts() -> str:
+    """List configured SSH host aliases (from hosts.json) and optional Tailscale status if installed."""
     aliases = _load_host_aliases()
-    lines = ["Configured host aliases (hosts.json):"]
+    lines = ["Configured SSH host aliases (hosts.json):"]
     if aliases:
         for k, v in sorted(aliases.items()):
-            lines.append(f"  {k} -> {v}")
+            port_suffix = f" (port {v['port']})" if v.get("port", 22) != 22 else ""
+            lines.append(f"  {k} -> {v['target']}{port_suffix}")
     else:
         lines.append("  (none configured yet — add entries to hosts.json)")
     lines.append("")
     if shutil.which("tailscale"):
+        lines.append("Optional Tailscale status:")
         lines.append(_run_subprocess(["tailscale", "status"], cwd=WORKSPACE_ROOT, timeout=15))
     else:
-        lines.append("tailscale CLI not found inside WSL2 (host-side Tailscale may still be active).")
+        lines.append("Tailscale CLI not installed locally (optional; standard SSH works directly).")
     return "\n".join(lines)
 
 
 @mcp.tool()
-def ssh_exec(host: str, command: str, user: str = "root", timeout_sec: int = 60) -> str:
-    """Run a command on a remote host over Tailscale SSH (alias from hosts.json or user@host)."""
+def ssh_exec(host: str, command: str, user: str = "root", port: int = 22, timeout_sec: int = 60) -> str:
+    """Run a command on a remote host over SSH (standard SSH or Tailscale SSH; alias from hosts.json or user@host)."""
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
             return f"ERROR: Host '{host}' not in hosts.json (Safe Mode). Add it to hosts.json or set UNRESTRICTED_MODE=true."
-    target = _resolve_ssh_target(host, user)
+    target, resolved_port = _resolve_ssh_target(host, user, port)
     cmd = [
         "ssh",
+        "-p", str(resolved_port),
         "-o", "ConnectTimeout=10",
         "-o", "ServerAliveInterval=10",
         "-o", "ServerAliveCountMax=2",
@@ -389,18 +413,19 @@ def ssh_exec(host: str, command: str, user: str = "root", timeout_sec: int = 60)
 
 
 @mcp.tool()
-def scp_upload(local_path: str, host: str, remote_path: str, user: str = "root") -> str:
-    """Upload a file or directory from WSL2 to a remote host over Tailscale SSH."""
+def scp_upload(local_path: str, host: str, remote_path: str, user: str = "root", port: int = 22) -> str:
+    """Upload a file or directory to a remote host over SSH/SCP."""
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
             return f"ERROR: Host '{host}' not in hosts.json (Safe Mode)."
-    target = _resolve_ssh_target(host, user)
+    target, resolved_port = _resolve_ssh_target(host, user, port)
     src_path = _safe_path(local_path)
     if not src_path.exists():
         return f"ERROR: Local path not found: {local_path}"
     cmd = [
         "scp", "-r",
+        "-P", str(resolved_port),
         "-o", "ConnectTimeout=10",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "BatchMode=yes",
@@ -411,17 +436,18 @@ def scp_upload(local_path: str, host: str, remote_path: str, user: str = "root")
 
 
 @mcp.tool()
-def scp_download(host: str, remote_path: str, local_path: str, user: str = "root") -> str:
-    """Download a file or directory from a remote host to WSL2 over Tailscale SSH."""
+def scp_download(host: str, remote_path: str, local_path: str, user: str = "root", port: int = 22) -> str:
+    """Download a file or directory from a remote host over SSH/SCP."""
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
             return f"ERROR: Host '{host}' not in hosts.json (Safe Mode)."
-    target = _resolve_ssh_target(host, user)
+    target, resolved_port = _resolve_ssh_target(host, user, port)
     dst_path = _safe_path(local_path)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "scp", "-r",
+        "-P", str(resolved_port),
         "-o", "ConnectTimeout=10",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "BatchMode=yes",

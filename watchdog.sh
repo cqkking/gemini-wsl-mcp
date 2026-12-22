@@ -2,6 +2,7 @@
 set -euo pipefail
 
 PORT="${MCP_PORT:-8765}"
+TUNNEL_MODE="${TUNNEL_MODE:-none}"
 SERVICE_NAME="gemini-wsl-mcp.service"
 
 # 1. Probe local MCP HTTP health endpoint
@@ -20,8 +21,8 @@ then
     systemctl restart "${SERVICE_NAME}"
 fi
 
-# 2. Ensure Tailscale Funnel mapping stays active (when Tailscale runs inside WSL2)
-if command -v tailscale >/dev/null 2>&1; then
+# 2. Optional: Ensure Tailscale Funnel mapping stays active when TUNNEL_MODE=tailscale
+if [ "${TUNNEL_MODE}" = "tailscale" ] && command -v tailscale >/dev/null 2>&1; then
     if ! tailscale funnel status 2>/dev/null | grep -q "127.0.0.1:${PORT}"; then
         echo "[watchdog] Tailscale Funnel mapping missing. Restoring funnel on port ${PORT}..."
         tailscale funnel --bg "${PORT}" || true

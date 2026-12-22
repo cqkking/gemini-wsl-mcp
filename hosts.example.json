@@ -1,5 +1,9 @@
 {
-  "router": "my-router.tail12345.ts.net",
-  "vps-us": "my-vps.tail12345.ts.net",
-  "homelab": "ubuntu@homelab.tail12345.ts.net"
+  "router": "root@192.168.1.1",
+  "vps-prod": "ubuntu@vps.example.com",
+  "vps-custom-port": {
+    "target": "root@203.0.113.10",
+    "port": 2222
+  },
+  "tailscale-router": "root@my-router.tail12345.ts.net"
 }

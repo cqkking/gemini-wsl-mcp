@@ -1,0 +1,8 @@
+# Automatic HTTPS reverse proxy for a VPS with your own domain.
+# Install Caddy, place this in /etc/caddy/Caddyfile, and run: sudo systemctl reload caddy
+
+mcp.example.com {
+    reverse_proxy 127.0.0.1:8765 {
+        flush_interval -1
+    }
+}
