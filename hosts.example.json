@@ -1,0 +1,5 @@
+{
+  "router": "my-router.tail12345.ts.net",
+  "vps-us": "my-vps.tail12345.ts.net",
+  "homelab": "ubuntu@homelab.tail12345.ts.net"
+}
