@@ -4,6 +4,22 @@
 
 > **Tailscale 完全可选**：你可以用 **Caddy / Nginx（VPS 自有域名）**、**Cloudflare Tunnel** 或 **Tailscale Funnel（可选）** 暴露 HTTPS 入口；远程主机管理同样同时支持 **标准 SSH（IP / 域名 / 自定义端口 / 公钥）** 与 **Tailscale SSH**。
 
+## 解决的核心痛点（特别是 Windows 开发者）
+
+在 Windows 上直接使用 Gemini 网页版/桌面版做研发，往往会卡在三个现实瓶颈上：
+
+1. **开发与构建工具链原生属于 Linux，PowerShell 兼容性极差**
+   绝大多数现代工程工具链（Rust/Cargo、Makefile/Justfile、POSIX Shell 脚本、交叉编译/OpenWrt SDK、GNU 核心工具、C/C++ 与 Python/Node 原生扩展）均面向 Linux 设计。强行在 Windows PowerShell 中运行，极易反复触发路径分隔符、引号转义、环境变量语法、命令别名冲突和换行符（CRLF）等“非代码本身”的假报错。
+2. **Windows 侧无法直接稳定闭环执行终端任务**
+   Gemini 桌面/网页版在 Windows 本地不仅无法直接授权访问 `\\wsl$\...` 路径，而且难以在 PowerShell 沙箱里稳定连续地完成“改代码 → 编译 → 跑测试 → 读报错 → 自动修复”的端到端闭环，开发者仍不得不频繁在窗口间复制粘贴命令与日志。
+3. **低效试错严重消耗订阅额度与个人精力**
+   每一次因 PowerShell 语法不兼容、环境缺失或手动搬运日志导致的额外对话轮次，都在白白消耗 Gemini 的计算额度与上下文窗口，拖慢真实研发节奏。
+
+**接入 `gemini-wsl-mcp` 后的直接效果**：
+- **切回原生 Linux 工具链**：所有文件操作与构建测试直接在 WSL2 / Linux 内部以原生 Bash 执行，大幅减少环境与 Shell 兼容性报错的反复发生；
+- **真正跑通自动开发闭环**：让 Gemini 自己完成搜索、修改、编译、测试与远端部署验证，无需人工来回搬运命令和报错日志；
+- **省额度、省时间、省精力**：把每一轮对话额度都花在真正的业务逻辑与架构问题上，而不是和 Windows PowerShell 兼容性反复拉扯。
+
 ## 核心特点与优势
 
 - **直接复用 Gemini 网页版订阅额度**：通过原生 `+ Custom` 连接器直连，无需按 Token 额外付 API 费用，绕开本地客户端 Windows 沙箱不支持 `\\wsl$\...` UNC 路径的限制。
