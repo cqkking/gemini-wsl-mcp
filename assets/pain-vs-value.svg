@@ -94,7 +94,7 @@
   <circle cx="686" cy="202" r="15" fill="#047857"/>
   <text x="686" y="207" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#ECFDF5">1</text>
   <text x="714" y="194" class="font" font-size="15" font-weight="700" fill="#F9FAFB">Gemini 网页/移动端直连原生 WSL2 / Linux</text>
-  <text x="714" y="218" class="font" font-size="12.5" fill="#D1D5DB">复用网页订阅，经 HTTPS + OAuth 2.0 稳定直连（Tailscale 可选）</text>
+  <text x="714" y="218" class="font" font-size="12.5" fill="#D1D5DB">复用网页订阅，首选 Tailscale Funnel 直连（亦支持反代/CF）</text>
 
   <path d="M899 238 L899 256 M893 250 L899 257 L905 250" stroke="#10B981" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 
