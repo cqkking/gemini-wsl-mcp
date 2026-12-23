@@ -6,6 +6,8 @@
 
 ## 解决的核心痛点（特别是 Windows 开发者）
 
+![Windows PowerShell 痛点 vs gemini-wsl-mcp 原生闭环对比](assets/pain-vs-value.svg)
+
 在 Windows 上直接使用 Gemini 网页版/桌面版做研发，往往会卡在三个现实瓶颈上：
 
 1. **开发与构建工具链原生属于 Linux，PowerShell 兼容性极差**

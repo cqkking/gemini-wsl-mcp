@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="Windows PowerShell 开发痛点 vs gemini-wsl-mcp 原生闭环对比">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="redCardGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E1418"/>
+      <stop offset="100%" stop-color="#161116"/>
+    </linearGradient>
+    <linearGradient id="greenCardGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F1F1D"/>
+      <stop offset="100%" stop-color="#0E1722"/>
+    </linearGradient>
+    <linearGradient id="vsGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1200" height="680" rx="20" fill="url(#bgGrad)"/>
+  <rect x="1" y="1" width="1198" height="678" rx="19" fill="none" stroke="#1F2937" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="600" y="46" text-anchor="middle" class="font" font-size="24" font-weight="700" fill="#F9FAFB">为什么 Windows 开发者需要 gemini-wsl-mcp？</text>
+  <text x="600" y="74" text-anchor="middle" class="font" font-size="14" fill="#9CA3AF">摆脱 PowerShell 兼容性拉扯与手动复制粘贴，让 Gemini 网页/桌面端在原生 Linux 环境中跑通自动闭环</text>
+
+  <!-- ==================== LEFT PANEL: BEFORE ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="100" width="530" height="432" rx="16" fill="url(#redCardGrad)" stroke="#7F1D1D" stroke-width="1.5"/>
+  </g>
+  <rect x="58" y="120" width="96" height="28" rx="14" fill="#450A0A" stroke="#EF4444" stroke-width="1"/>
+  <text x="106" y="139" text-anchor="middle" class="font" font-size="13" font-weight="700" fill="#FCA5A5">BEFORE</text>
+  <text x="168" y="140" class="font" font-size="18" font-weight="700" fill="#FEE2E2">传统 Windows / PowerShell 踩坑循环</text>
+
+  <!-- Left Step 1 -->
+  <rect x="58" y="166" width="486" height="72" rx="10" fill="#23161A" stroke="#4C1D24" stroke-width="1"/>
+  <circle cx="88" cy="202" r="15" fill="#7F1D1D"/>
+  <text x="88" y="207" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#FECACA">1</text>
+  <text x="116" y="194" class="font" font-size="15" font-weight="700" fill="#F9FAFB">无法直接接入 WSL2，被迫退回 PowerShell</text>
+  <text x="116" y="218" class="font" font-size="12.5" fill="#D1D5DB">本地沙箱不支持 \\wsl$ 路径，且难以连续稳定地自动执行终端命令</text>
+
+  <path d="M301 238 L301 256 M295 250 L301 257 L307 250" stroke="#EF4444" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Left Step 2 -->
+  <rect x="58" y="260" width="486" height="82" rx="10" fill="#23161A" stroke="#7F1D1D" stroke-width="1"/>
+  <circle cx="88" cy="301" r="15" fill="#991B1B"/>
+  <text x="88" y="306" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#FECACA">2</text>
+  <text x="116" y="288" class="font" font-size="15" font-weight="700" fill="#FCA5A5">Linux 工具链水土不服，假报错频发</text>
+  <text x="116" y="311" class="font" font-size="12.5" fill="#D1D5DB">Cargo / Make / Shell / OpenWrt SDK 遇上 PowerShell</text>
+  <text x="116" y="330" class="mono" font-size="11.5" fill="#F87171">路径分隔符 · 引号转义 · CRLF 换行 · 别名冲突</text>
+
+  <path d="M301 342 L301 360 M295 354 L301 361 L307 354" stroke="#EF4444" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Left Step 3 -->
+  <rect x="58" y="364" width="486" height="72" rx="10" fill="#23161A" stroke="#4C1D24" stroke-width="1"/>
+  <circle cx="88" cy="400" r="15" fill="#7F1D1D"/>
+  <text x="88" y="405" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#FECACA">3</text>
+  <text x="116" y="392" class="font" font-size="15" font-weight="700" fill="#F9FAFB">人工充当“复制粘贴搬运工”，陷入死循环</text>
+  <text x="116" y="416" class="font" font-size="12.5" fill="#D1D5DB">反复改命令、贴日志、修环境 → 宝贵对话额度与精力被迅速耗尽</text>
+
+  <!-- Left Impact Pills -->
+  <rect x="58" y="462" width="150" height="36" rx="8" fill="#3B1219" stroke="#991B1B" stroke-width="1"/>
+  <text x="133" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#FCA5A5">× 兼容性报错不断</text>
+
+  <rect x="226" y="462" width="150" height="36" rx="8" fill="#3B1219" stroke="#991B1B" stroke-width="1"/>
+  <text x="301" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#FCA5A5">× 白白消耗额度</text>
+
+  <rect x="394" y="462" width="150" height="36" rx="8" fill="#3B1219" stroke="#991B1B" stroke-width="1"/>
+  <text x="469" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#FCA5A5">× 难以自动闭环</text>
+
+  <!-- ==================== CENTER VS BADGE ==================== -->
+  <circle cx="600" cy="316" r="24" fill="url(#vsGrad)" filter="url(#shadow)"/>
+  <text x="600" y="322" text-anchor="middle" class="font" font-size="15" font-weight="800" fill="#FFFFFF">VS</text>
+
+  <!-- ==================== RIGHT PANEL: AFTER ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="634" y="100" width="530" height="432" rx="16" fill="url(#greenCardGrad)" stroke="#065F46" stroke-width="1.5"/>
+  </g>
+  <rect x="656" y="120" width="96" height="28" rx="14" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="704" y="139" text-anchor="middle" class="font" font-size="13" font-weight="700" fill="#A7F3D0">AFTER</text>
+  <text x="766" y="140" class="font" font-size="18" font-weight="700" fill="#D1FAE5">接入 gemini-wsl-mcp 原生闭环</text>
+
+  <!-- Right Step 1 -->
+  <rect x="656" y="166" width="486" height="72" rx="10" fill="#102523" stroke="#065F46" stroke-width="1"/>
+  <circle cx="686" cy="202" r="15" fill="#047857"/>
+  <text x="686" y="207" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#ECFDF5">1</text>
+  <text x="714" y="194" class="font" font-size="15" font-weight="700" fill="#F9FAFB">Gemini 网页/移动端直连原生 WSL2 / Linux</text>
+  <text x="714" y="218" class="font" font-size="12.5" fill="#D1D5DB">复用网页订阅，经 HTTPS + OAuth 2.0 稳定直连（Tailscale 可选）</text>
+
+  <path d="M899 238 L899 256 M893 250 L899 257 L905 250" stroke="#10B981" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right Step 2 -->
+  <rect x="656" y="260" width="486" height="82" rx="10" fill="#102523" stroke="#10B981" stroke-width="1.2"/>
+  <circle cx="686" cy="301" r="15" fill="#059669"/>
+  <text x="686" y="306" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#ECFDF5">2</text>
+  <text x="714" y="288" class="font" font-size="15" font-weight="700" fill="#6EE7B7">原生 Bash 工具链，端到端全自动闭环</text>
+  <text x="714" y="311" class="font" font-size="12.5" fill="#D1D5DB">改代码 → 编译 → 跑测试 → 看报错 → 自动修复，全程无需手动粘贴</text>
+  <text x="714" y="330" class="mono" font-size="11.5" fill="#34D399">cargo · git · make · pytest · npm · go · bash -lc</text>
+
+  <path d="M899 342 L899 360 M893 354 L899 361 L905 354" stroke="#10B981" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right Step 3 -->
+  <rect x="656" y="364" width="486" height="72" rx="10" fill="#102523" stroke="#065F46" stroke-width="1"/>
+  <circle cx="686" cy="400" r="15" fill="#047857"/>
+  <text x="686" y="405" text-anchor="middle" class="font" font-size="14" font-weight="700" fill="#ECFDF5">3</text>
+  <text x="714" y="392" class="font" font-size="15" font-weight="700" fill="#F9FAFB">自愈不掉线 + 一键跨机 SSH / SCP 运维</text>
+  <text x="714" y="416" class="font" font-size="12.5" fill="#D1D5DB">systemd 看门狗重启保活，顺手直连 OpenWrt 路由器与多台 VPS 验证部署</text>
+
+  <!-- Right Impact Pills -->
+  <rect x="656" y="462" width="150" height="36" rx="8" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="731" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#A7F3D0">✓ 告别假报错</text>
+
+  <rect x="824" y="462" width="150" height="36" rx="8" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="899" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#A7F3D0">✓ 省额度省精力</text>
+
+  <rect x="992" y="462" width="150" height="36" rx="8" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="1067" y="485" text-anchor="middle" class="font" font-size="13" font-weight="600" fill="#A7F3D0">✓ 零额外 API 费</text>
+
+  <!-- ==================== BOTTOM VALUE STRIP ==================== -->
+  <rect x="36" y="556" width="356" height="92" rx="12" fill="#131C2E" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="58" y="586" class="font" font-size="15" font-weight="700" fill="#60A5FA">原生 Linux，告别环境兼容性噪音</text>
+  <text x="58" y="610" class="font" font-size="12.5" fill="#9CA3AF">指令、路径、编码与构建脚本开箱兼容，</text>
+  <text x="58" y="630" class="font" font-size="12.5" fill="#9CA3AF">不再把时间耗在 PowerShell 语法适配上</text>
+
+  <rect x="422" y="556" width="356" height="92" rx="12" fill="#131C2E" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="444" y="586" class="font" font-size="15" font-weight="700" fill="#34D399">对话额度全花在真实研发上</text>
+  <text x="444" y="610" class="font" font-size="12.5" fill="#9CA3AF">砍掉因环境报错产生的无效拉扯轮次，</text>
+  <text x="444" y="630" class="font" font-size="12.5" fill="#9CA3AF">相同 Gemini 网页版额度完成更多有效产出</text>
+
+  <rect x="808" y="556" width="356" height="92" rx="12" fill="#131C2E" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="830" y="586" class="font" font-size="15" font-weight="700" fill="#A78BFA">专注架构与 Review，解放精力</text>
+  <text x="830" y="610" class="font" font-size="12.5" fill="#9CA3AF">从本地编码编译到路由器/VPS 远程验证，</text>
+  <text x="830" y="630" class="font" font-size="12.5" fill="#9CA3AF">一条命令交由 Gemini 闭环执行并自愈保活</text>
+</svg>
