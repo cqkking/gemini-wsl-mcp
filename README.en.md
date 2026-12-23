@@ -1,47 +1,59 @@
+<div align="center">
+
 # gemini-wsl-mcp
 
-<p align="center">
+**Connect Gemini Web & Mobile directly to your WSL2, Linux VPS, and OpenWrt routers — run native Linux dev loops on your existing Gemini subscription.**
+
+<p>
   <a href="README.md">简体中文</a> | <strong>English</strong>
 </p>
 
-Turn your **WSL2 / Linux VPS / ARM SBC** and remote **Tailscale / SSH hosts (OpenWrt routers, cloud VPSs, homelabs)** into a standard remote **MCP (Streamable HTTP + OAuth 2.0)** server that connects directly to the **Gemini Web & Mobile App** (`+ Custom` Connected App) — enabling automated coding, building, testing, and cross-host ops using your existing Gemini subscription quota with zero extra API billing.
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-10B981" alt="MCP Streamable HTTP" />
+  <img src="https://img.shields.io/badge/Auth-OAuth%202.0%20%2B%20PKCE-6366F1" alt="OAuth 2.0 + PKCE" />
+  <img src="https://img.shields.io/badge/Ingress-Tailscale%20First-0EA5E9" alt="Tailscale First" />
+</p>
 
-> **Tailscale Funnel + Tailscale SSH is recommended first** (no public IP needed, automatic HTTPS certificates, zero port-forwarding, seamless multi-host SSH). **Tailscale is also completely optional** — on a VPS with your own domain or non-Tailscale networks, you can seamlessly use **Cloudflare Tunnel**, **Caddy / Nginx**, and **standard SSH** instead.
+<p>
+  <a href="#workflow-demo">Workflow Demo</a> ·
+  <a href="#3-step-quickstart">3-Step Setup</a> ·
+  <a href="#architecture--highlights">Architecture</a> ·
+  <a href="#security-by-design">Security</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
-## Pain Points Solved (Especially for Windows Developers)
+</div>
 
 ![Windows PowerShell Pain Points vs gemini-wsl-mcp Native Linux Loop](assets/pain-vs-value.en.svg)
 
-Developing on Windows directly with Gemini Web / Desktop typically runs into three recurring bottlenecks:
+> **Why use this?**
+> 1. **End PowerShell compatibility friction**: Run Rust/Cargo, Makefiles, POSIX shell scripts, and OpenWrt SDKs natively in Linux Bash without path, quoting, or CRLF failures.
+> 2. **Close the broken Windows dev loop**: Bypass `\\wsl$\...` sandbox limits and run `edit → build → test → auto-fix` using your existing Gemini web/mobile subscription with **zero extra API cost**.
+> 3. **Save quota and focus**: Stop burning turns on shell workarounds and log pasting — plus manage your routers and VPSs from the same chat via SSH/SCP.
 
-1. **Modern build toolchains are Linux-native; PowerShell compatibility is painful**
-   Core engineering toolchains (Rust/Cargo, Makefile/Justfile, POSIX shell scripts, cross-compilation/OpenWrt SDKs, GNU utilities, native C/C++/Python/Node builds) are designed for Linux. Running them in Windows PowerShell repeatedly triggers non-code failures: path separators, quote escaping, env syntax, command alias collisions, and CRLF line endings.
-2. **Broken automated terminal loop on Windows**
-   The Windows desktop/web local sandbox cannot attach `\\wsl$\...` UNC paths and struggles to sustain reliable autonomous `edit → build → test → read error → fix` loops in PowerShell, forcing developers back into manual copy-pasting.
-3. **Wasted subscription quota & developer focus**
-   Every extra turn spent fighting PowerShell syntax, environment mismatches, or pasting logs burns Gemini quota and context window instead of solving real engineering problems.
+---
 
-**What changes with `gemini-wsl-mcp`**:
-- **Native Linux toolchain**: File operations, builds, and tests run natively inside WSL2 / Linux Bash, eliminating environment and shell compatibility noise.
-- **True end-to-end closed loop**: Gemini searches, edits, compiles, runs tests, and verifies remote deployments autonomously without manual relay.
-- **Save quota, time, and focus**: Spend every Gemini turn on architecture and real code instead of wrestling with PowerShell.
+## Workflow Demo
 
-## Key Features & Advantages
+Once connected, send a single prompt from **Gemini Web or Mobile** to run an end-to-end cross-host loop:
 
-- **Reuse your Gemini Web/Mobile subscription quota**: Connects via Gemini's native `+ Custom` connector with zero pay-as-you-go API charges.
-- **Tailscale-first, cross-platform flexible**:
-  - Runs on **Windows WSL2**, **Linux VPSs**, or **ARM SBCs**;
-  - Prefers **Tailscale Funnel** for one-command HTTPS exposure, while shipping ready-to-use templates for **Cloudflare Tunnel**, **Caddy**, and **Nginx**;
-  - Built-in `ssh_exec`, `scp_upload`, and `scp_download` work with both **Tailscale SSH** and **standard SSH (including custom ports)** via `hosts.json`.
-- **Auto-start, self-healing & zero-reauth restarts**:
-  - Uses `stateless_http=True` MCP transport plus disk-persisted OAuth tokens (`chmod 600`), so crashes or restarts never break Gemini's session or force re-authentication.
-  - `systemd` (`Restart=always`, `StartLimitIntervalSec=0`) + 60-second `/health` watchdog timer (restarts hung processes & restores Funnel mapping) + optional Windows logon task to boot WSL2 automatically.
-- **Dual security modes**:
-  - **Safe Mode (default)**: Enforces `WORKSPACE_ROOT` path jail, allowlisted dev/git commands, and `hosts.json` SSH allowlist.
-  - **Unrestricted Mode (`UNRESTRICTED_MODE=true`)**: Enables arbitrary `wsl_shell` (`bash -lc`), arbitrary paths, and unrestricted SSH/SCP.
-- **Battle-tested fixes baked in**: Pins `mcp>=1.9.0,<2`, configures `TransportSecuritySettings` (`PUBLIC_BASE_URL` + `EXTRA_ALLOWED_HOSTS`) to prevent `421 Misdirected Request`, and implements full RFC 9728 / RFC 8414 OAuth discovery + PKCE `S256` + Admin PIN consent page.
+```text
+You: @Wsl2 Run cargo test, fix any failing test, then deploy the binary to router and check its logs.
 
-## Architecture
+Gemini autonomously executes:
+  1. run_dev_cmd(tool="cargo", args=["test"])            → Captures exact compiler/test failure
+  2. read_file(rel_path="src/...")                       → Inspects relevant source lines
+  3. replace_in_file(rel_path="src/...", ...)            → Applies targeted patch
+  4. run_dev_cmd(tool="cargo", args=["test"])            → All tests pass (exit_code: 0)
+  5. scp_upload(local_path="target/...", host="router")  → Uploads artifact to OpenWrt router
+  6. ssh_exec(host="router", command="logread | tail")   → Verifies remote service health
+```
+
+---
+
+## Architecture & Highlights
 
 ```mermaid
 flowchart LR
@@ -51,54 +63,93 @@ flowchart LR
     C -->|"Tailscale SSH (Recommended)<br/>or Standard SSH / SCP"| E["Remote Targets<br/>OpenWrt Router / VPS / Homelab"]
 ```
 
-## HTTPS Exposure Options (Tailscale Recommended)
+- **Tailscale-first, platform-agnostic**: Prefers **Tailscale Funnel + Tailscale SSH** (no public IP, automatic HTTPS, zero port-forwarding), while also supporting **Cloudflare Tunnel**, **Caddy / Nginx**, and **standard SSH (custom ports)** on WSL2, Linux VPSs, or ARM SBCs.
+- **Self-healing with zero-reauth restarts**:
+  - `stateless_http=True` MCP + disk-persisted OAuth tokens (`chmod 600`) mean Gemini's very next tool call succeeds after a crash or reboot with **no re-authentication**;
+  - `systemd` (`Restart=always`, `StartLimitIntervalSec=0`, `MemoryMax=2G`) + 60-second `/health` watchdog timer that restarts hung processes and restores Funnel mappings.
+- **Real-world gotchas already fixed**: Pins `mcp>=1.9.0,<2`, configures `TransportSecuritySettings` to prevent `421 Misdirected Request`, and implements full RFC 9728 / RFC 8414 discovery + PKCE `S256`.
 
-| Method | Best For | Requirements | Reference |
+<details>
+<summary><strong>View all 12 built-in MCP tools & permission matrix</strong></summary>
+
+| Tool | Purpose | Safe Mode (Default) | Unrestricted Mode |
 |---|---|---|---|
-| **Tailscale Funnel (Recommended)** | Personal PC / WSL2 / multi-device Tailnet, zero public IP or TLS setup | Tailscale + Funnel ACL | `install.sh` (auto-detected) or `--install-tailscale` |
-| **Cloudflare Tunnel (Optional)** | No public IP (WSL2 / home lab / CGNAT) without Tailscale | `cloudflared` | [`deploy/cloudflared-quickstart.md`](deploy/cloudflared-quickstart.md) |
-| **Caddy / Nginx Reverse Proxy (Optional)** | **Linux VPS** with a public IP and custom domain | Domain + port 443 | [`deploy/Caddyfile.example`](deploy/Caddyfile.example), [`deploy/nginx.conf.example`](deploy/nginx.conf.example) |
-
-## Built-in MCP Tools
-
-| Tool | Purpose | Safe Mode | Unrestricted Mode |
-|---|---|---|---|
-| `list_dir` / `read_file` / `search_text` | Browse directories, read line slices, search with `rg`/`grep` | `WORKSPACE_ROOT` only | Any path |
-| `write_file` / `replace_in_file` | Create/overwrite files or perform exact replacements | `WORKSPACE_ROOT` only | Any path |
+| `list_dir` / `read_file` / `search_text` | Browse dirs, read line slices, search via `rg`/`grep` | `WORKSPACE_ROOT` only | Any path |
+| `write_file` / `replace_in_file` | Create/overwrite files or apply exact replacements | `WORKSPACE_ROOT` only | Any path |
 | `git_cmd` | Run Git subcommands | Allowlisted subcommands | Unrestricted |
-| `run_dev_cmd` | Run `cargo`, `rustc`, `pytest`, `npm`, `make`, `just`, `go`, etc. | Allowlisted tools | Unrestricted |
+| `run_dev_cmd` | Run `cargo`, `rustc`, `pytest`, `npm`, `make`, `go`, etc. | Allowlisted tools | Unrestricted |
 | `wsl_shell` | Execute arbitrary `bash -lc` commands | Disabled | Enabled |
-| `list_hosts` | List `hosts.json` SSH aliases (+ Tailscale status if installed) | Enabled | Enabled |
-| `ssh_exec` / `scp_upload` / `scp_download` | Remote SSH execution & bidirectional SCP (custom `port` supported) | `hosts.json` only | Any host |
+| `list_hosts` | List `hosts.json` SSH aliases (+ Tailscale status if present) | Enabled | Enabled |
+| `ssh_exec` / `scp_upload` / `scp_download` | Cross-host SSH & bidirectional SCP (custom `port` supported) | `hosts.json` only | Any host |
 
-## Quickstart Deployment
+</details>
 
-### 1. Clone & install (WSL2 or any systemd Linux)
+---
+
+## 3-Step Quickstart
+
+> **Prerequisites**: `systemd` enabled in WSL2/Linux; **+ Custom** visible in [Gemini Connected Apps](https://gemini.google.com/customize/connectors).
+
+### Step 1: Clone & install (Tailscale recommended)
 
 ```bash
 git clone https://github.com/cqkking/gemini-wsl-mcp.git ~/gemini-wsl-mcp
 cd ~/gemini-wsl-mcp
-```
 
-Pick the command that matches your environment:
-
-```bash
-# Option A (Recommended): WSL2 / Linux with Tailscale already installed (auto-configures Funnel)
+# Safe Mode (auto-detects Tailscale and enables Funnel):
 bash install.sh --workspace /home/$USER/projects
 
-# Option B: Auto-install Tailscale and enable Unrestricted Mode
-bash install.sh --workspace /home/$USER/projects --install-tailscale --unrestricted
+# Optional: enable full bash/SSH (--unrestricted) or auto-install Tailscale (--install-tailscale):
+# bash install.sh --workspace /home/$USER/projects --unrestricted
+```
 
-# Option C: Linux VPS without Tailscale (pair with Caddy / Nginx / Cloudflare Tunnel)
+The installer sets up the Python venv, generates strong random credentials, registers `systemd` + the 60s watchdog, and prints your connection credentials.
+
+### Step 2: Connect in Gemini Web App
+
+1. Open `https://gemini.google.com/customize/connectors` → click **+ Custom**;
+2. Set **MCP Server URL** to `https://<your-public-domain>/mcp`;
+3. Expand **Additional settings (Show more)** and paste `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`;
+4. Click **Next** → enter your `ADMIN_PIN` on the approval page → click **Approve Access** → confirm **Connect**.
+
+### Step 3: Start building
+
+Mention `@YourConnectorName` in any Gemini Web or Mobile chat to drive your WSL2 workspace and remote hosts.
+
+---
+
+### Advanced Options (Click to Expand)
+
+<details>
+<summary><strong>1. Tailscale installed on Windows host (not inside WSL2)</strong></summary>
+
+WSL2 automatically forwards `127.0.0.1:8765` to Windows `localhost:8765`:
+1. Run once in Windows PowerShell: `tailscale funnel --bg 8765`
+2. Put the resulting `https://<node>.<tailnet>.ts.net` into `PUBLIC_BASE_URL` in `~/gemini-wsl-mcp/.env`
+3. Restart in WSL2: `sudo systemctl restart gemini-wsl-mcp`
+
+</details>
+
+<details>
+<summary><strong>2. Without Tailscale: Linux VPS (Caddy / Nginx) or Cloudflare Tunnel</strong></summary>
+
+Install with `--tunnel none` and your public HTTPS origin:
+```bash
 bash install.sh --workspace /home/$USER/projects --tunnel none --public-url https://mcp.example.com
 ```
 
-> **WSL2 users running Tailscale on Windows**: If `tailscale` CLI is not inside WSL2, `install.sh` skips Funnel cleanly. Just run `tailscale funnel --bg 8765` once in Windows PowerShell, set `PUBLIC_BASE_URL=https://<node>.<tailnet>.ts.net` in `~/gemini-wsl-mcp/.env`, and run `sudo systemctl restart gemini-wsl-mcp`.
+| Method | Best For | Template |
+|---|---|---|
+| **Tailscale Funnel (Recommended)** | WSL2 / personal PC / multi-device Tailnet, zero public IP | Auto-configured by `install.sh` |
+| **Cloudflare Tunnel** | No public IP / home lab / CGNAT without Tailscale | [`deploy/cloudflared-quickstart.md`](deploy/cloudflared-quickstart.md) |
+| **Caddy / Nginx Reverse Proxy** | Linux VPS with public IP & custom domain | [`deploy/Caddyfile.example`](deploy/Caddyfile.example), [`deploy/nginx.conf.example`](deploy/nginx.conf.example) |
 
-### 2. Configure remote SSH aliases (optional)
+</details>
 
-Edit `~/gemini-wsl-mcp/hosts.json` (supports Tailscale `*.ts.net`, standard `user@ip`, and custom SSH ports):
+<details>
+<summary><strong>3. Configure remote SSH host aliases (OpenWrt / VPS / custom ports)</strong></summary>
 
+Edit `~/gemini-wsl-mcp/hosts.json` (supports both Tailscale `*.ts.net` and standard SSH):
 ```json
 {
   "router": "root@my-router.tail12345.ts.net",
@@ -110,46 +161,65 @@ Edit `~/gemini-wsl-mcp/hosts.json` (supports Tailscale `*.ts.net`, standard `use
 }
 ```
 
-### 3. Enable Windows logon auto-start (WSL2 optional)
+</details>
+
+<details>
+<summary><strong>4. Auto-start WSL2 on Windows logon</strong></summary>
 
 Run once in an Administrator Windows PowerShell:
-
 ```powershell
 powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<your-user>\gemini-wsl-mcp\enable-windows-autostart.ps1 -Distro Ubuntu
 ```
 
-### 4. Connect in Gemini Web App
+</details>
 
-1. Open `https://gemini.google.com/customize/connectors` and click **+ Custom**;
-2. Enter `https://<your-public-domain>/mcp` as the **MCP Server URL**;
-3. Expand **Additional settings (Show more)** and paste `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` printed by `install.sh`;
-4. Click **Next** → enter your `ADMIN_PIN` on the approval page → click **Approve Access** → confirm **Connect** in Gemini.
-
-## Operations & Troubleshooting
+<details>
+<summary><strong>5. Operations & Troubleshooting</strong></summary>
 
 ```bash
-# Service status & live logs
-sudo systemctl status gemini-wsl-mcp.service
-journalctl -u gemini-wsl-mcp.service -f
-
-# Watchdog timer status
-systemctl list-timers | grep gemini-wsl-mcp
-
-# Verify public health & OAuth metadata
-curl -fsS https://<your-public-domain>/health
-curl -fsS https://<your-public-domain>/.well-known/oauth-authorization-server
-
-# Uninstall systemd units
-bash ~/gemini-wsl-mcp/uninstall.sh
+sudo systemctl status gemini-wsl-mcp.service          # Service status
+journalctl -u gemini-wsl-mcp.service -f               # Live logs
+systemctl list-timers | grep gemini-wsl-mcp           # Watchdog timer
+curl -fsS https://<your-public-domain>/health         # Public health probe
+bash ~/gemini-wsl-mcp/uninstall.sh                    # Uninstall systemd units
 ```
 
 | Symptom | Cause & Fix |
 |---|---|
 | `502 Bad Gateway` | Ingress reached host but port 8765 isn't listening — check `journalctl -u gemini-wsl-mcp -n 30` |
-| `421 Misdirected Request` | `PUBLIC_BASE_URL` (or `EXTRA_ALLOWED_HOSTS`) in `.env` doesn't match the public hostname; fix and restart |
-| Stalled streaming behind Nginx | Ensure `proxy_buffering off;` is set (see `deploy/nginx.conf.example`) |
-| `ssh_exec` auth/timeout error | For Tailscale SSH Check mode, run one interactive `ssh` in terminal (or switch ACL to `accept`); for standard SSH, configure SSH key auth |
+| `421 Misdirected Request` | `PUBLIC_BASE_URL` (or `EXTRA_ALLOWED_HOSTS`) in `.env` doesn't match the public domain; fix and restart |
+| Stalled streaming behind Nginx | Ensure `proxy_buffering off;` is enabled (see `deploy/nginx.conf.example`) |
+| `ssh_exec` auth/timeout error | For Tailscale SSH Check mode, run one interactive `ssh` (or set ACL to `accept`); for standard SSH, set up key auth |
+
+</details>
+
+---
+
+## Security by Design
+
+Exposing a local dev environment over HTTPS demands defense in depth. Four layers are built in by default:
+
+1. **Mandatory OAuth 2.0 + PKCE `S256` + Admin PIN**: `/mcp` rejects all unauthenticated requests; initial linking requires your randomly generated `ADMIN_PIN` on the browser consent page.
+2. **Safe Mode least-privilege isolation**: File tools enforce strict `WORKSPACE_ROOT` path containment; commands run via `subprocess(..., shell=False)` with explicit allowlists to block shell injection.
+3. **Locked-down local credentials**: Both `.env` and persisted OAuth tokens (`~/.config/gemini-wsl-mcp/tokens.json`) are created with `chmod 600` and excluded via `.gitignore`.
+4. **DNS Rebinding protection**: `TransportSecuritySettings` restricts accepted `Host` headers to `localhost`, `PUBLIC_BASE_URL`, and `EXTRA_ALLOWED_HOSTS`.
+
+---
+
+## FAQ
+
+**Q: Does this incur extra Gemini API charges?**
+No. It connects via Gemini's native `+ Custom` connector and uses your existing Gemini Web/Mobile subscription (e.g. Google AI Pro / Ultra) — no Gemini API key needed.
+
+**Q: Will rebooting Windows/WSL2 or restarting the service break Gemini's OAuth session?**
+No. Stateless HTTP transport (`stateless_http=True`) plus disk-persisted OAuth tokens mean Gemini resumes seamlessly as soon as `systemd` brings the service back up.
+
+**Q: Can I deploy this without Tailscale?**
+Yes. Tailscale is recommended first, not required. Use `deploy/Caddyfile.example` or `deploy/nginx.conf.example` on a VPS, or `deploy/cloudflared-quickstart.md` behind NAT.
+
+**Q: When should I switch from Safe Mode to Unrestricted Mode?**
+Keep default **Safe Mode** for bounded project work; set `UNRESTRICTED_MODE=true` in `.env` and restart only on a dedicated personal machine where you want full `bash -lc` and multi-host SSH freedom.
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1,47 +1,59 @@
+<div align="center">
+
 # gemini-wsl-mcp
 
-<p align="center">
+**让 Gemini 网页版 / 移动端直连你的 WSL2、Linux VPS 与 OpenWrt 路由器，用现有订阅额度跑通原生 Linux 自动开发闭环。**
+
+<p>
   <strong>简体中文</strong> | <a href="README.en.md">English</a>
 </p>
 
-将 **WSL2 / Linux VPS / ARM 开发板** 以及 **Tailscale / SSH 远端设备（OpenWrt 路由器、云服务器、Homelab）** 封装为标准的远程 **MCP（Streamable HTTP + OAuth 2.0）** 服务，直接接入 **Gemini 网页端 / 移动端** 的自定义连接器（`+ Custom`），实现零额外 API 费用的全自动开发、编译验证与跨平台运维。
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-10B981" alt="MCP Streamable HTTP" />
+  <img src="https://img.shields.io/badge/Auth-OAuth%202.0%20%2B%20PKCE-6366F1" alt="OAuth 2.0 + PKCE" />
+  <img src="https://img.shields.io/badge/Ingress-Tailscale%20First-0EA5E9" alt="Tailscale First" />
+</p>
 
-> **首选 Tailscale Funnel + Tailscale SSH**（零公网 IP、自动 HTTPS 证书、免端口映射、开箱跨机运维）；同时 **Tailscale 为可选依赖**，在已有公网 IP/域名的 VPS 或非 Tailscale 环境下，也可无缝切换为 **Caddy / Nginx 反向代理**、**Cloudflare Tunnel** 与 **标准 SSH**。
+<p>
+  <a href="#实战效果演示">实战演示</a> ·
+  <a href="#3-步快速部署">3 步部署</a> ·
+  <a href="#架构与核心能力">架构能力</a> ·
+  <a href="#安全设计">安全设计</a> ·
+  <a href="#常见问题faq">FAQ</a>
+</p>
 
-## 解决的核心痛点（特别是 Windows 开发者）
+</div>
 
 ![Windows PowerShell 痛点 vs gemini-wsl-mcp 原生闭环对比](assets/pain-vs-value.svg)
 
-在 Windows 上直接使用 Gemini 网页版/桌面版做研发，往往会卡在三个现实瓶颈上：
+> **为什么需要它？**
+> 1. **告别 PowerShell 兼容性拉扯**：Rust/Cargo、Makefile、Shell 脚本、OpenWrt SDK 等原生 Linux 工具链，不再因路径分隔符、引号转义和 CRLF 反复报错。
+> 2. **打通 Windows 无法自动闭环的断层**：绕开本地沙箱不支持 `\\wsl$\...` 的限制，直接用 Gemini 网页/移动端现有订阅额度完成“改代码 → 编译 → 跑测试 → 自修复”，**零额外 API 费用**。
+> 3. **把额度和精力花在真实研发上**：砍掉复制粘贴日志与反复修环境的无效轮次，并顺手通过 SSH / SCP 统一运维你的路由器与多台 VPS。
 
-1. **开发与构建工具链原生属于 Linux，PowerShell 兼容性极差**
-   绝大多数现代工程工具链（Rust/Cargo、Makefile/Justfile、POSIX Shell 脚本、交叉编译/OpenWrt SDK、GNU 核心工具、C/C++ 与 Python/Node 原生扩展）均面向 Linux 设计。强行在 Windows PowerShell 中运行，极易反复触发路径分隔符、引号转义、环境变量语法、命令别名冲突和换行符（CRLF）等“非代码本身”的假报错。
-2. **Windows 侧无法直接稳定闭环执行终端任务**
-   Gemini 桌面/网页版在 Windows 本地不仅无法直接授权访问 `\\wsl$\...` 路径，而且难以在 PowerShell 沙箱里稳定连续地完成“改代码 → 编译 → 跑测试 → 读报错 → 自动修复”的端到端闭环，开发者仍不得不频繁在窗口间复制粘贴命令与日志。
-3. **低效试错严重消耗订阅额度与个人精力**
-   每一次因 PowerShell 语法不兼容、环境缺失或手动搬运日志导致的额外对话轮次，都在白白消耗 Gemini 的计算额度与上下文窗口，拖慢真实研发节奏。
+---
 
-**接入 `gemini-wsl-mcp` 后的直接效果**：
-- **切回原生 Linux 工具链**：所有文件操作与构建测试直接在 WSL2 / Linux 内部以原生 Bash 执行，大幅减少环境与 Shell 兼容性报错的反复发生；
-- **真正跑通自动开发闭环**：让 Gemini 自己完成搜索、修改、编译、测试与远端部署验证，无需人工来回搬运命令和报错日志；
-- **省额度、省时间、省精力**：把每一轮对话额度都花在真正的业务逻辑与架构问题上，而不是和 Windows PowerShell 兼容性反复拉扯。
+## 实战效果演示
 
-## 核心特点与优势
+绑定完成后，直接在 **Gemini 网页端或手机端** 发一句话，即可自动跑完跨环境闭环：
 
-- **直接复用 Gemini 网页版订阅额度**：通过原生 `+ Custom` 连接器直连，无需按 Token 额外付 API 费用，绕开本地客户端 Windows 沙箱不支持 `\\wsl$\...` UNC 路径的限制。
-- **首选 Tailscale，同时支持全平台灵活部署**：
-  - 既可装在 **Windows WSL2**，也可直接装在 **Linux VPS / 家庭服务器 / 树莓派** 上；
-  - 首选 **Tailscale Funnel** 一条命令暴露 HTTPS，同时兼容 **Cloudflare Tunnel** 与 **Caddy / Nginx 反向代理**；
-  - 内置 `ssh_exec` / `scp_upload` / `scp_download`，通过 `hosts.json` 同时支持 **Tailscale SSH** 与 **标准 SSH（含自定义端口）**，一套入口统一管理 OpenWrt 路由器与多台 VPS。
-- **真正自启动、自愈且重启不掉线**：
-  - MCP 采用 `stateless_http=True` 无状态模式，OAuth `access_token` / `refresh_token` 持久化落在磁盘（`chmod 600`），进程崩溃重启后 Gemini 下一次调用无缝恢复，无需重新授权。
-  - `systemd` 配置 `Restart=always` + `StartLimitIntervalSec=0` 秒级自启 + 60 秒 `watchdog.timer` 探活 `/health`（假死重启 + 若启用 Tailscale 模式则自动补齐 Funnel 映射）+ 可选 Windows 登录计划任务自动拉起 WSL2。
-- **双安全模式按需切换**：
-  - **Safe Mode（默认）**：锁定 `WORKSPACE_ROOT` 路径沙箱、仅放行白名单开发/Git 命令及 `hosts.json` 中登记的 SSH 主机。
-  - **Unrestricted Mode（`UNRESTRICTED_MODE=true`）**：放开 `wsl_shell` 任意 `bash -lc` 命令、任意路径访问与任意主机 SSH/SCP。
-- **内置全部实战避坑修复**：锁定 `mcp>=1.9.0,<2` 避免 2.x 导入破坏、自动配置 `TransportSecuritySettings`（支持 `PUBLIC_BASE_URL` 与 `EXTRA_ALLOWED_HOSTS`）避免 `421 Misdirected Request`、完整实现 RFC 9728 / RFC 8414 发现端点与 PKCE `S256` + Admin PIN 授权页。
+```text
+你：@Wsl2 跑一下 cargo test，定位失败的用例并修复，通过后把产物同步到 router 检查服务状态。
 
-## 架构概览
+Gemini 自动执行工具链：
+  1. run_dev_cmd(tool="cargo", args=["test"])            → 捕获编译/测试报错行号
+  2. read_file(rel_path="src/...")                       → 定位问题代码
+  3. replace_in_file(rel_path="src/...", ...)            → 精确修复补丁
+  4. run_dev_cmd(tool="cargo", args=["test"])            → 全部通过 (exit_code: 0)
+  5. scp_upload(local_path="target/...", host="router")  → 推送产物到 OpenWrt 路由器
+  6. ssh_exec(host="router", command="logread | tail")   → 验证远端服务正常启动
+```
+
+---
+
+## 架构与核心能力
 
 ```mermaid
 flowchart LR
@@ -51,54 +63,93 @@ flowchart LR
     C -->|"Tailscale SSH (首选)<br/>或标准 SSH / SCP"| E["Remote Targets<br/>OpenWrt Router / VPS / Homelab"]
 ```
 
-## 三种 HTTPS 暴露方式对比（Tailscale 为首选）
+- **Tailscale 首选，全平台解耦**：首选 **Tailscale Funnel + Tailscale SSH**（零公网 IP、自动 HTTPS 证书、免端口映射）；同时也支持 **Cloudflare Tunnel**、**Caddy / Nginx 反向代理**与**标准 SSH（自定义端口）**，WSL2、Linux VPS、树莓派均可部署。
+- **三层自愈，重启不掉线**：
+  - `stateless_http=True` 无状态 MCP + 磁盘持久化 OAuth Token（`chmod 600`），进程崩溃重启后 Gemini 下一次调用无缝继续，**无需重新授权**；
+  - `systemd` 无限秒级拉起（`Restart=always`, `StartLimitIntervalSec=0`, `MemoryMax=2G`）+ 60 秒看门狗探活 `/health` 并自动补齐 Funnel 映射。
+- **已内置全部实战避坑修复**：锁定 `mcp>=1.9.0,<2` 避免 2.x 导入破坏、自动配置 `TransportSecuritySettings` 避免 `421 Misdirected Request`、完整实现 RFC 9728 / RFC 8414 发现端点。
 
-| 暴露方式 | 适用场景 | 依赖 | 参考配置 |
-|---|---|---|---|
-| **Tailscale Funnel（首选）** | 个人电脑 / WSL2 / 跨设备组网，免公网 IP 与证书维护 | Tailscale + Funnel ACL | `install.sh`（默认自动检测）或 `--install-tailscale` |
-| **Cloudflare Tunnel（可选）** | 无公网 IP（WSL2 / 家宽 / 内网），不想装 Tailscale | `cloudflared` | [`deploy/cloudflared-quickstart.md`](deploy/cloudflared-quickstart.md) |
-| **Caddy / Nginx 反向代理（可选）** | 有公网 IP 和域名的 **Linux VPS** | 域名 + 443 端口 | [`deploy/Caddyfile.example`](deploy/Caddyfile.example)、[`deploy/nginx.conf.example`](deploy/nginx.conf.example) |
+<details>
+<summary><strong>查看全部 12 个内置 MCP 工具与权限矩阵</strong></summary>
 
-## 内置 MCP 工具一览
-
-| 工具名 | 作用 | Safe Mode | Unrestricted Mode |
+| 工具名 | 作用 | Safe Mode（默认） | Unrestricted Mode |
 |---|---|---|---|
 | `list_dir` / `read_file` / `search_text` | 目录浏览、按行读文件、`rg/grep` 搜索 | 限 `WORKSPACE_ROOT` | 任意路径 |
 | `write_file` / `replace_in_file` | 写入或精确局部替换文件 | 限 `WORKSPACE_ROOT` | 任意路径 |
 | `git_cmd` | 执行 Git 命令 | 白名单子命令 | 无限制 |
 | `run_dev_cmd` | 运行 `cargo`/`rustc`/`pytest`/`npm`/`go` 等 | 白名单工具 | 无限制 |
 | `wsl_shell` | 执行任意 `bash -lc` 命令 | 禁用 | 启用 |
-| `list_hosts` | 列出 `hosts.json` 别名（装有 Tailscale 时附带节点状态） | 启用 | 启用 |
+| `list_hosts` | 列出 `hosts.json` 别名（装有 Tailscale 时附带状态） | 启用 | 启用 |
 | `ssh_exec` / `scp_upload` / `scp_download` | 跨主机 SSH 执行与双向 SCP（支持自定义 `port`） | 限 `hosts.json` 主机 | 任意主机 |
 
-## 一键部署步骤
+</details>
 
-### 1. 克隆仓库并安装（支持 WSL2 与任意 systemd Linux）
+---
+
+## 3 步快速部署
+
+> **前置条件**：WSL2 / Linux 已开启 `systemd`；Gemini 账号在 [自定义连接器页面](https://gemini.google.com/customize/connectors) 可看到 **+ Custom** 入口。
+
+### 第 1 步：克隆并一键安装（首选 Tailscale）
 
 ```bash
 git clone https://github.com/cqkking/gemini-wsl-mcp.git ~/gemini-wsl-mcp
 cd ~/gemini-wsl-mcp
-```
 
-按你的环境任选一条安装命令：
-
-```bash
-# 场景 A（首选）：WSL2 / Linux 已装 Tailscale，自动检测域名并开启 Funnel
+# 默认安全模式（自动检测 Tailscale 并开启 Funnel）：
 bash install.sh --workspace /home/$USER/projects
 
-# 场景 B：顺便自动安装 Tailscale 并开启全权限模式
-bash install.sh --workspace /home/$USER/projects --install-tailscale --unrestricted
+# 若需放开完整 bash 与跨机 SSH 权限，追加 --unrestricted（也可加 --install-tailscale 自动装 Tailscale）：
+# bash install.sh --workspace /home/$USER/projects --unrestricted
+```
 
-# 场景 C：Linux VPS（不用 Tailscale，搭配 Caddy / Nginx / Cloudflare Tunnel）
+脚本会自动完成虚拟环境安装、强随机密钥生成、`systemd` 守护与 60 秒看门狗配置，并在末尾打印连接所需的 4 项凭据。
+
+### 第 2 步：在 Gemini 网页端绑定连接器
+
+1. 打开 `https://gemini.google.com/customize/connectors` → 点击 **+ Custom**；
+2. **MCP Server URL** 填入 `https://<你的公网域名>/mcp`；
+3. 展开 **Additional settings（Show more）**，填入脚本输出的 `OAUTH_CLIENT_ID` 和 `OAUTH_CLIENT_SECRET`；
+4. 点击 **Next** → 在本地授权页输入 `ADMIN_PIN` 并点 **Approve Access** → 返回 Gemini 确认 **Connect**。
+
+### 第 3 步：开始使用
+
+在任意 Gemini 网页或手机端对话中输入 `@你的连接器名称`，即可直接操作 WSL2 与远端主机。
+
+---
+
+### 进阶配置（按需展开）
+
+<details>
+<summary><strong>1. Windows 宿主机装 Tailscale（WSL2 内未装 Tailscale）</strong></summary>
+
+如果 Tailscale 装在 Windows 侧，WSL2 会自动把 `127.0.0.1:8765` 转发到 Windows `localhost:8765`：
+1. 在 Windows PowerShell 运行一次：`tailscale funnel --bg 8765`
+2. 将输出的 `https://<node>.<tailnet>.ts.net` 写入 `~/gemini-wsl-mcp/.env` 的 `PUBLIC_BASE_URL`
+3. 在 WSL2 中执行：`sudo systemctl restart gemini-wsl-mcp`
+
+</details>
+
+<details>
+<summary><strong>2. 不用 Tailscale：Linux VPS（Caddy / Nginx）或 Cloudflare Tunnel</strong></summary>
+
+安装时指定 `--tunnel none` 并传入你的公网域名：
+```bash
 bash install.sh --workspace /home/$USER/projects --tunnel none --public-url https://mcp.example.com
 ```
 
-> **Windows 宿主机装 Tailscale 的 WSL2 用户**：脚本未在 WSL2 检测到 `tailscale` CLI 时会自动跳过 Funnel，只需在 Windows PowerShell 运行一次 `tailscale funnel --bg 8765`，把对应的 `https://<node>.<tailnet>.ts.net` 写入 `~/gemini-wsl-mcp/.env` 的 `PUBLIC_BASE_URL` 并执行 `sudo systemctl restart gemini-wsl-mcp`。
+| 暴露方式 | 适用场景 | 参考模板 |
+|---|---|---|
+| **Tailscale Funnel（首选）** | WSL2 / 个人设备 / 跨设备组网，免公网 IP | `install.sh` 默认自动配置 |
+| **Cloudflare Tunnel** | 无公网 IP / 家宽 / CGNAT，不想装 Tailscale | [`deploy/cloudflared-quickstart.md`](deploy/cloudflared-quickstart.md) |
+| **Caddy / Nginx 反向代理** | 有公网 IP 与自有域名的 Linux VPS | [`deploy/Caddyfile.example`](deploy/Caddyfile.example)、[`deploy/nginx.conf.example`](deploy/nginx.conf.example) |
 
-### 2. 配置远程 SSH 主机别名（可选，首选 Tailscale SSH，亦支持标准 SSH）
+</details>
 
-编辑 `~/gemini-wsl-mcp/hosts.json`（支持 `*.ts.net`、普通 `user@ip` 及自定义端口对象）：
+<details>
+<summary><strong>3. 配置远程 SSH 主机别名（OpenWrt / VPS / 自定义端口）</strong></summary>
 
+编辑 `~/gemini-wsl-mcp/hosts.json`（同时支持 Tailscale `*.ts.net` 与标准 SSH）：
 ```json
 {
   "router": "root@my-router.tail12345.ts.net",
@@ -110,46 +161,65 @@ bash install.sh --workspace /home/$USER/projects --tunnel none --public-url http
 }
 ```
 
-### 3. 开启 Windows 登录自启（仅 WSL2 可选）
+</details>
 
-以管理员身份在 Windows PowerShell 中运行：
+<details>
+<summary><strong>4. Windows 开机登录自动拉起 WSL2</strong></summary>
 
+以管理员身份在 Windows PowerShell 运行一次：
 ```powershell
 powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<你的用户名>\gemini-wsl-mcp\enable-windows-autostart.ps1 -Distro Ubuntu
 ```
 
-### 4. 在 Gemini 网页端绑定连接器
+</details>
 
-1. 打开 `https://gemini.google.com/customize/connectors` → 点击 **+ Custom**；
-2. **MCP Server URL** 填入 `https://<你的公网域名>/mcp`；
-3. 展开 **Additional settings（Show more）**，填入安装脚本输出的 `OAUTH_CLIENT_ID` 和 `OAUTH_CLIENT_SECRET`；
-4. 点击 **Next** → 在授权页输入 `ADMIN_PIN` 并点击 **Approve Access** → 返回 Gemini 确认连接。
-
-## 常用运维与排错
+<details>
+<summary><strong>5. 常用运维命令与常见报错速查</strong></summary>
 
 ```bash
-# 查看服务状态与实时日志
-sudo systemctl status gemini-wsl-mcp.service
-journalctl -u gemini-wsl-mcp.service -f
-
-# 查看看门狗定时器状态
-systemctl list-timers | grep gemini-wsl-mcp
-
-# 验证公网健康检查与 OAuth 元数据
-curl -fsS https://<你的公网域名>/health
-curl -fsS https://<你的公网域名>/.well-known/oauth-authorization-server
-
-# 一键卸载 systemd 服务
-bash ~/gemini-wsl-mcp/uninstall.sh
+sudo systemctl status gemini-wsl-mcp.service          # 查看服务状态
+journalctl -u gemini-wsl-mcp.service -f               # 查看实时日志
+systemctl list-timers | grep gemini-wsl-mcp           # 查看看门狗定时器
+curl -fsS https://<你的公网域名>/health                # 公网探活验证
+bash ~/gemini-wsl-mcp/uninstall.sh                    # 一键卸载服务
 ```
 
 | 常见现象 | 原因与解决方法 |
 |---|---|
-| `502 Bad Gateway` | 代理/隧道通了但本地 8765 未监听，查看 `journalctl -u gemini-wsl-mcp -n 30` |
+| `502 Bad Gateway` | 代理/隧道通了但本地 8765 未监听，运行 `journalctl -u gemini-wsl-mcp -n 30` 排查 |
 | `421 Misdirected Request` | `.env` 中的 `PUBLIC_BASE_URL`（或 `EXTRA_ALLOWED_HOSTS`）与公网访问域名不一致，修正后重启服务 |
-| Nginx 下流式响应卡顿 | 确保 Nginx 配置了 `proxy_buffering off;`（参见 `deploy/nginx.conf.example`） |
-| `ssh_exec` 报权限/超时 | Tailscale SSH Check 模式需先在终端手动 `ssh` 过一次授权（或在 ACL 中设为 `accept`）；标准 SSH 需配置免密公钥 |
+| Nginx 下流式响应卡顿 | 确保 Nginx 已配置 `proxy_buffering off;`（参见 `deploy/nginx.conf.example`） |
+| `ssh_exec` 报权限或超时 | Tailscale SSH Check 模式需先在终端手动 `ssh` 过一次授权（或在 ACL 中改为 `accept`）；标准 SSH 需配公钥免密 |
+
+</details>
+
+---
+
+## 安全设计
+
+把本机开发环境接入公网 HTTPS 必须建立在严格的纵深防御之上，本项目默认内置 4 道防线：
+
+1. **强制 OAuth 2.0 + PKCE `S256` + Admin PIN**：`/mcp` 端点拒绝一切未携带有效 Bearer Token 的请求；首次授权必须由本人在浏览器输入 `.env` 中随机生成的 `ADMIN_PIN` 确认。
+2. **默认 Safe Mode 最小权限隔离**：所有文件读写强制校验绝对路径不逃逸 `WORKSPACE_ROOT`；命令执行采用 `subprocess(..., shell=False)` 参数数组加白名单，从根源阻断命令注入。
+3. **凭据本地加密落盘**：`.env` 与持久化 OAuth Token（`~/.config/gemini-wsl-mcp/tokens.json`）均强制 `chmod 600` 权限，且已被 `.gitignore` 严格排除。
+4. **DNS Rebinding 防护**：自动启用 `TransportSecuritySettings`，仅放行 `localhost`、`PUBLIC_BASE_URL` 与显式配置的 `EXTRA_ALLOWED_HOSTS`。
+
+---
+
+## 常见问题（FAQ）
+
+**Q：使用这个工具会额外扣 Gemini API 费用吗？**
+不会。它接入的是 Gemini 网页端/移动端的原生自定义连接器（`+ Custom`），直接消耗你现有的 Gemini 个人订阅额度（如 Google AI Pro / Ultra），无需配置 Gemini API Key。
+
+**Q：重启电脑、重启 WSL2 或服务意外崩溃后，需要重新在 Gemini 里授权吗？**
+不需要。服务采用无状态 HTTP 模式（`stateless_http=True`）并将 OAuth Token 持久化在本地磁盘，配合 `systemd` 自动拉起与 60 秒看门狗，恢复后 Gemini 下一次调用直接可用。
+
+**Q：我没有用 Tailscale，能在 VPS 或内网电脑上用吗？**
+完全可以。Tailscale 是首选但**并非强依赖**：在 VPS 上配合 `deploy/Caddyfile.example` 或 `deploy/nginx.conf.example` 即可接入自有域名；无公网 IP 也可改用 `deploy/cloudflared-quickstart.md`。
+
+**Q：Safe Mode 和 Unrestricted Mode 该怎么选？**
+日常建议保持默认 **Safe Mode**（锁定工作区 + 命令白名单）；如果你是个人专用开发机，且需要让 Gemini 执行任意 `bash` 脚本或跨多台服务器排查，可在 `.env` 中设置 `UNRESTRICTED_MODE=true` 后重启服务。
 
 ## License
 
-MIT
+[MIT](LICENSE)
