@@ -63,8 +63,8 @@ STATE_DIR.mkdir(parents=True, exist_ok=True)
 TOKEN_STORE_PATH = STATE_DIR / "tokens.json"
 HOSTS_FILE_PATH = BASE_DIR / "hosts.json"
 
-ACCESS_TOKEN_TTL = 86400        # 24 hours
-REFRESH_TOKEN_TTL = 86400 * 30  # 30 days
+ACCESS_TOKEN_TTL = int(os.environ.get("MCP_ACCESS_TOKEN_TTL", str(86400 * 365)))  # default 365 days
+REFRESH_TOKEN_TTL = int(os.environ.get("MCP_REFRESH_TOKEN_TTL", str(86400 * 730)))  # default 730 days
 AUTH_CODE_TTL = 300             # 5 minutes
 MAX_OUTPUT_CHARS = 24_000
 CMD_TIMEOUT_SEC = 180
@@ -513,8 +513,20 @@ async def oauth_authorize(request: Request) -> Response:
         page = f"""<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Authorize Gemini WSL2 MCP</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:460px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:12px}}
-input,button{{width:100%;padding:10px;margin-top:10px;box-sizing:border-box}}button{{background:#1a73e8;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600}}</style>
+<style>
+:root{{color-scheme:light dark}}
+body{{font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:48px auto;padding:24px;border:1px solid #d1d5db;border-radius:12px;background:#ffffff;color:#111827}}
+code{{background:#f3f4f6;color:#111827;padding:2px 6px;border-radius:4px}}
+input,button{{width:100%;padding:10px;margin-top:10px;box-sizing:border-box;border-radius:6px}}
+input{{border:1px solid #9ca3af;background:#ffffff;color:#111827}}
+button{{background:#1a73e8;color:#ffffff;border:none;cursor:pointer;font-weight:600}}
+@media (prefers-color-scheme:dark){{
+  html,body{{background:#0f172a;color:#f8fafc}}
+  body{{border-color:#334155}}
+  code{{background:#1e293b;color:#e2e8f0}}
+  input{{background:#1e293b;color:#f8fafc;border-color:#475569}}
+}}
+</style>
 </head>
 <body>
   <h2>Authorize Gemini → WSL2 MCP</h2>
