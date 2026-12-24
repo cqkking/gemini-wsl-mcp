@@ -22,13 +22,15 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlencode, urlparse
 
 import uvicorn
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+from pydantic import Field
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -274,9 +276,31 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool()
-def list_dir(rel_path: str = ".") -> str:
-    """List files and subdirectories inside the WSL2 workspace (or any path in unrestricted mode)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
+def list_dir(
+    rel_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Directory path relative to WORKSPACE_ROOT (defaults to '.'), "
+                "or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ] = ".",
+) -> str:
+    """List immediate files and subdirectories in a local directory (non-recursive, includes dotfiles, sorted directories-first, capped at 200 entries).
+
+    Use this to explore directory layout; use `search_text` to search file contents, `read_file` to inspect a file,
+    or `wsl_shell` for recursive listings. Read-only and non-destructive; returns an error string if the path is not
+    a directory or escapes WORKSPACE_ROOT in Safe Mode.
+    """
     target = _safe_path(rel_path)
     if not target.is_dir():
         return f"ERROR: Not a directory: {rel_path}"
@@ -288,9 +312,38 @@ def list_dir(rel_path: str = ".") -> str:
     return "\n".join(items[:200]) or "(empty directory)"
 
 
-@mcp.tool()
-def read_file(rel_path: str, start_line: int = 1, end_line: int = 200) -> str:
-    """Read a slice of lines (1-indexed, inclusive) from a file."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
+def read_file(
+    rel_path: Annotated[
+        str,
+        Field(
+            description=(
+                "File path relative to WORKSPACE_ROOT, or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    start_line: Annotated[
+        int,
+        Field(description="1-indexed first line to read (inclusive; values < 1 are clamped to 1)."),
+    ] = 1,
+    end_line: Annotated[
+        int,
+        Field(description="1-indexed last line to read (inclusive; clamped to total file lines)."),
+    ] = 200,
+) -> str:
+    """Read a 1-indexed inclusive line range from a local UTF-8 text file (output truncated at 24,000 chars).
+
+    Use this to inspect code or logs before editing with `replace_in_file`; use `list_dir` to browse directories
+    or `search_text` to find matching lines first. Read-only; returns an error if the file does not exist or escapes
+    WORKSPACE_ROOT in Safe Mode.
+    """
     target = _safe_path(rel_path)
     if not target.is_file():
         return f"ERROR: File not found: {rel_path}"
@@ -302,9 +355,34 @@ def read_file(rel_path: str, start_line: int = 1, end_line: int = 200) -> str:
     return _truncate(header + "\n".join(numbered))
 
 
-@mcp.tool()
-def search_text(pattern: str, rel_path: str = ".") -> str:
-    """Search for text or regex using ripgrep (or grep fallback)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
+def search_text(
+    pattern: Annotated[
+        str,
+        Field(description="Literal string or regular expression pattern passed to ripgrep (or grep fallback)."),
+    ],
+    rel_path: Annotated[
+        str,
+        Field(
+            description=(
+                "File or directory path relative to WORKSPACE_ROOT to search recursively (defaults to '.'), "
+                "or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ] = ".",
+) -> str:
+    """Recursively search local files for a text or regex pattern using ripgrep (or grep fallback), capped at 50 matches per file (30s timeout).
+
+    Use this to locate symbols or strings before calling `read_file`; use `list_dir` to browse directory names.
+    Read-only; output is truncated at 24,000 characters.
+    """
     target = _safe_path(rel_path)
     if shutil.which("rg"):
         cmd = ["rg", "-n", "--max-count", "50", "--", pattern, str(target)]
@@ -313,18 +391,73 @@ def search_text(pattern: str, rel_path: str = ".") -> str:
     return _run_subprocess(cmd, cwd=WORKSPACE_ROOT, timeout=30)
 
 
-@mcp.tool()
-def write_file(rel_path: str, content: str) -> str:
-    """Create or overwrite a file."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
+def write_file(
+    rel_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Destination file path relative to WORKSPACE_ROOT, or an absolute path when UNRESTRICTED_MODE=true. "
+                "Missing parent directories are created automatically."
+            )
+        ),
+    ],
+    content: Annotated[
+        str,
+        Field(description="Complete UTF-8 text content to write; replaces the entire existing file if it already exists."),
+    ],
+) -> str:
+    """Create a new local UTF-8 text file or irreversibly overwrite an existing file in full (auto-creating parent directories).
+
+    Use this only for creating new files or full-file rewrites; prefer `replace_in_file` for targeted edits to
+    existing files, and `scp_upload` for remote hosts. Non-atomic full overwrite; raises an error if the path escapes
+    WORKSPACE_ROOT in Safe Mode.
+    """
     target = _safe_path(rel_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     return f"OK: Wrote {len(content)} chars to {rel_path}"
 
 
-@mcp.tool()
-def replace_in_file(rel_path: str, old_text: str, new_text: str) -> str:
-    """Replace one exact occurrence of old_text with new_text in a file."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
+    )
+)
+def replace_in_file(
+    rel_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Existing file path relative to WORKSPACE_ROOT, or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    old_text: Annotated[
+        str,
+        Field(description="Exact literal (non-regex) substring to replace; must match uniquely once in the file."),
+    ],
+    new_text: Annotated[
+        str,
+        Field(description="Exact literal replacement text substituted for `old_text`."),
+    ],
+) -> str:
+    """Replace one exact literal (non-regex) occurrence of `old_text` with `new_text` in an existing local UTF-8 file.
+
+    Prefer this over `write_file` for surgical edits to existing files; use `write_file` to create new files or rewrite
+    an entire file. Does not create missing files and leaves the file untouched with an error if `old_text` matches
+    0 times or more than once (provide more surrounding context to disambiguate).
+    """
     target = _safe_path(rel_path)
     if not target.is_file():
         return f"ERROR: File not found: {rel_path}"
@@ -338,9 +471,44 @@ def replace_in_file(rel_path: str, old_text: str, new_text: str) -> str:
     return f"OK: Replaced 1 occurrence in {rel_path}"
 
 
-@mcp.tool()
-def git_cmd(subcommand: str, args: list[str] | None = None, rel_cwd: str = ".") -> str:
-    """Run a git subcommand (allowlisted in Safe Mode; unrestricted when UNRESTRICTED_MODE=true)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
+    )
+)
+def git_cmd(
+    subcommand: Annotated[
+        str,
+        Field(
+            description=(
+                "Git subcommand to run (e.g. 'status', 'diff', 'log', 'commit'). "
+                "Strictly restricted to the Safe Mode allowlist unless UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    args: Annotated[
+        list[str] | None,
+        Field(description="Optional list of argument strings passed verbatim after the git subcommand (no shell expansion)."),
+    ] = None,
+    rel_cwd: Annotated[
+        str,
+        Field(
+            description=(
+                "Repository working directory relative to WORKSPACE_ROOT (defaults to '.'), "
+                "or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ] = ".",
+) -> str:
+    """Run a local `git` subcommand directly without a shell (blocking, 60s timeout, output truncated at 24,000 chars).
+
+    Use this instead of `wsl_shell` or `run_dev_cmd` for Git operations. In Safe Mode only allowlisted subcommands
+    (status, diff, log, branch, show, rev-parse, add, commit, checkout, switch, stash, restore) are allowed; all
+    subcommands are permitted when UNRESTRICTED_MODE=true.
+    """
     sub = subcommand.strip()
     if not UNRESTRICTED_MODE and sub not in ALLOWED_GIT_SUBCOMMANDS:
         return f"ERROR: Disallowed git subcommand '{sub}' in Safe Mode. Allowed: {sorted(ALLOWED_GIT_SUBCOMMANDS)}"
@@ -348,9 +516,45 @@ def git_cmd(subcommand: str, args: list[str] | None = None, rel_cwd: str = ".") 
     return _run_subprocess(["git", sub] + (args or []), cwd=cwd, timeout=60)
 
 
-@mcp.tool()
-def run_dev_cmd(tool: str, args: list[str] | None = None, rel_cwd: str = ".") -> str:
-    """Run a dev/build/test CLI tool (cargo, rustc, pytest, python3, npm, make, just, go)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
+    )
+)
+def run_dev_cmd(
+    tool: Annotated[
+        str,
+        Field(
+            description=(
+                "Executable name to run. Strictly restricted in Safe Mode to the allowlist: "
+                "cargo, rustc, rustfmt, pytest, python3, npm, pnpm, node, make, just, go "
+                "(any binary is allowed when UNRESTRICTED_MODE=true)."
+            )
+        ),
+    ],
+    args: Annotated[
+        list[str] | None,
+        Field(description="Optional list of CLI argument strings passed verbatim to the executable (no shell expansion)."),
+    ] = None,
+    rel_cwd: Annotated[
+        str,
+        Field(
+            description=(
+                "Working directory relative to WORKSPACE_ROOT (defaults to '.'), "
+                "or an absolute path when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ] = ".",
+) -> str:
+    """Run a local build, test, or package-manager CLI directly without a shell (blocking, 180s timeout, output truncated at 24,000 chars).
+
+    In Safe Mode `tool` is strictly enforced against the allowlist (cargo, rustc, rustfmt, pytest, python3, npm, pnpm,
+    node, make, just, go); any executable is permitted when UNRESTRICTED_MODE=true. Use `git_cmd` for Git, `wsl_shell`
+    for shell pipelines or arbitrary commands, and `ssh_exec` for remote hosts.
+    """
     exe = tool.strip()
     if not UNRESTRICTED_MODE and exe not in ALLOWED_DEV_TOOLS:
         return f"ERROR: Disallowed tool '{exe}' in Safe Mode. Allowed: {sorted(ALLOWED_DEV_TOOLS)}"
@@ -360,9 +564,38 @@ def run_dev_cmd(tool: str, args: list[str] | None = None, rel_cwd: str = ".") ->
     return _run_subprocess([exe] + (args or []), cwd=cwd, timeout=CMD_TIMEOUT_SEC)
 
 
-@mcp.tool()
-def wsl_shell(command: str, cwd: str = ".", timeout_sec: int = 180) -> str:
-    """Run a bash -lc command directly inside WSL2 (requires UNRESTRICTED_MODE=true)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
+def wsl_shell(
+    command: Annotated[
+        str,
+        Field(description="Shell command string executed via `bash -lc` on the local WSL2/Linux host."),
+    ],
+    cwd: Annotated[
+        str,
+        Field(
+            description=(
+                "Working directory relative to WORKSPACE_ROOT (defaults to '.') or an absolute path; "
+                "falls back to WORKSPACE_ROOT if the directory does not exist."
+            )
+        ),
+    ] = ".",
+    timeout_sec: Annotated[
+        int,
+        Field(description="Execution timeout in seconds, clamped to [5, 600] (defaults to 180)."),
+    ] = 180,
+) -> str:
+    """Run an arbitrary `bash -lc` command on the local WSL2/Linux host (requires UNRESTRICTED_MODE=true; blocking, output truncated at 24,000 chars).
+
+    Disabled in Safe Mode. Prefer specialized tools (`read_file`, `search_text`, `git_cmd`, `run_dev_cmd`) for routine
+    workspace tasks and `ssh_exec` for remote hosts. Arbitrary commands may irreversibly modify local state.
+    """
     if not UNRESTRICTED_MODE:
         return "ERROR: wsl_shell is disabled in Safe Mode. Set UNRESTRICTED_MODE=true in .env to enable."
     target_cwd = _safe_path(cwd)
@@ -371,9 +604,20 @@ def wsl_shell(command: str, cwd: str = ".", timeout_sec: int = 180) -> str:
     return _run_subprocess(["bash", "-lc", command], cwd=target_cwd, timeout=min(max(timeout_sec, 5), 600))
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
 def list_hosts() -> str:
-    """List configured SSH host aliases (from hosts.json) and optional Tailscale status if installed."""
+    """List configured SSH host aliases from `hosts.json` and optional local Tailscale status if installed.
+
+    Read-only. Call this first to discover valid host aliases and custom ports before invoking `ssh_exec`,
+    `scp_upload`, or `scp_download`.
+    """
     aliases = _load_host_aliases()
     lines = ["Configured SSH host aliases (hosts.json):"]
     if aliases:
@@ -391,9 +635,52 @@ def list_hosts() -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
-def ssh_exec(host: str, command: str, user: str = "root", port: int = 22, timeout_sec: int = 60) -> str:
-    """Run a command on a remote host over SSH (standard SSH or Tailscale SSH; alias from hosts.json or user@host)."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
+def ssh_exec(
+    host: Annotated[
+        str,
+        Field(
+            description=(
+                "Host alias from `hosts.json` (required in Safe Mode; call `list_hosts` to inspect), "
+                "or a hostname, IP, or `user@host` target when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    command: Annotated[
+        str,
+        Field(description="Remote shell command string to execute on the target host."),
+    ],
+    user: Annotated[
+        str,
+        Field(
+            description=(
+                "SSH login username used only when `host` is not a `hosts.json` alias and omits `user@` "
+                "(defaults to 'root')."
+            )
+        ),
+    ] = "root",
+    port: Annotated[
+        int,
+        Field(description="SSH TCP port used unless overridden by the `hosts.json` alias entry (defaults to 22)."),
+    ] = 22,
+    timeout_sec: Annotated[
+        int,
+        Field(description="Command timeout in seconds, clamped to [5, 600] (defaults to 60; SSH connect timeout is 10s)."),
+    ] = 60,
+) -> str:
+    """Execute a command on a remote host over non-interactive SSH (standard SSH keys or Tailscale SSH; blocking, returns exit code and stdout/stderr truncated at 24,000 chars).
+
+    Requires passwordless SSH key or Tailscale SSH authentication (`BatchMode=yes`). In Safe Mode only aliases defined
+    in `hosts.json` are permitted (call `list_hosts` first). Use `wsl_shell` for local commands and
+    `scp_upload`/`scp_download` for file transfers; arbitrary remote commands may modify or damage remote state.
+    """
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
@@ -413,9 +700,61 @@ def ssh_exec(host: str, command: str, user: str = "root", port: int = 22, timeou
     return _run_subprocess(cmd, cwd=WORKSPACE_ROOT, timeout=min(max(timeout_sec, 5), 600))
 
 
-@mcp.tool()
-def scp_upload(local_path: str, host: str, remote_path: str, user: str = "root", port: int = 22) -> str:
-    """Upload a file or directory to a remote host over SSH/SCP."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
+def scp_upload(
+    local_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Local source file or directory path relative to WORKSPACE_ROOT "
+                "(or an absolute path when UNRESTRICTED_MODE=true)."
+            )
+        ),
+    ],
+    host: Annotated[
+        str,
+        Field(
+            description=(
+                "Host alias from `hosts.json` (required in Safe Mode; call `list_hosts` to inspect), "
+                "or a hostname, IP, or `user@host` target when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    remote_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Destination file or directory path on the remote host; existing remote files at this path are overwritten."
+            )
+        ),
+    ],
+    user: Annotated[
+        str,
+        Field(
+            description=(
+                "SSH login username used only when `host` is not a `hosts.json` alias and omits `user@` "
+                "(defaults to 'root')."
+            )
+        ),
+    ] = "root",
+    port: Annotated[
+        int,
+        Field(description="SSH TCP port used unless overridden by the `hosts.json` alias entry (defaults to 22)."),
+    ] = 22,
+) -> str:
+    """Recursively upload a local file or directory to a remote host via non-interactive `scp -r` (300s timeout, overwrites existing remote files).
+
+    Requires passwordless SSH key or Tailscale SSH authentication (`BatchMode=yes`). In Safe Mode `host` must be an
+    alias in `hosts.json` (call `list_hosts` first). Use `scp_download` to pull files from a remote host, `write_file`
+    for local files, and `ssh_exec` to run remote commands.
+    """
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
@@ -436,9 +775,57 @@ def scp_upload(local_path: str, host: str, remote_path: str, user: str = "root",
     return _run_subprocess(cmd, cwd=WORKSPACE_ROOT, timeout=300)
 
 
-@mcp.tool()
-def scp_download(host: str, remote_path: str, local_path: str, user: str = "root", port: int = 22) -> str:
-    """Download a file or directory from a remote host over SSH/SCP."""
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
+def scp_download(
+    host: Annotated[
+        str,
+        Field(
+            description=(
+                "Host alias from `hosts.json` (required in Safe Mode; call `list_hosts` to inspect), "
+                "or a hostname, IP, or `user@host` target when UNRESTRICTED_MODE=true."
+            )
+        ),
+    ],
+    remote_path: Annotated[
+        str,
+        Field(description="Source file or directory path on the remote host passed verbatim to `scp -r`."),
+    ],
+    local_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Local destination file or directory path relative to WORKSPACE_ROOT "
+                "(or absolute when UNRESTRICTED_MODE=true). Parent directories are auto-created and existing files may be overwritten."
+            )
+        ),
+    ],
+    user: Annotated[
+        str,
+        Field(
+            description=(
+                "SSH login username used only when `host` is not a `hosts.json` alias and omits `user@` "
+                "(defaults to 'root')."
+            )
+        ),
+    ] = "root",
+    port: Annotated[
+        int,
+        Field(description="SSH TCP port used unless overridden by the `hosts.json` alias entry (defaults to 22)."),
+    ] = 22,
+) -> str:
+    """Recursively download a file or directory from a remote host to the local machine via non-interactive `scp -r` (300s timeout, overwrites existing local files).
+
+    Requires passwordless SSH key or Tailscale SSH authentication (`BatchMode=yes`). Auto-creates local parent
+    directories. In Safe Mode `host` must be an alias in `hosts.json` (call `list_hosts` first). Use `scp_upload` to
+    push files, `read_file` for local files, and `ssh_exec` for remote commands.
+    """
     if not UNRESTRICTED_MODE:
         aliases = _load_host_aliases()
         if host.strip().lower() not in aliases:
