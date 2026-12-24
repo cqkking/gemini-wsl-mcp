@@ -37,6 +37,8 @@
 
 ## 实战效果演示
 
+> 📺 **B站 2 分钟演示视频**：[Windows 用 Gemini 桌面端写代码太痛苦？开源 WSL2 MCP 桥接方案，白嫖网页额度还能手机远程控！](https://www.bilibili.com/video/BV1ekUSzqErD)
+
 绑定完成后，直接在 **Gemini 网页端或手机端** 发一句话，即可自动跑完跨环境闭环：
 
 ```text
