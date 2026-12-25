@@ -27,6 +27,8 @@
 </p>
 
 </div>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-cqkking-gemini-wsl-mcp-0be67f1f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-cqkking-gemini-wsl-mcp-0be67f1f)
+
 
 ![Windows PowerShell 痛点 vs gemini-wsl-mcp 原生闭环对比](assets/pain-vs-value.svg)
 
