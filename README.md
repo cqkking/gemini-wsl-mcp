@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-10B981" alt="MCP Streamable HTTP" />
   <img src="https://img.shields.io/badge/Auth-OAuth%202.0%20%2B%20PKCE-6366F1" alt="OAuth 2.0 + PKCE" />
   <img src="https://img.shields.io/badge/Ingress-Tailscale%20First-0EA5E9" alt="Tailscale First" />
+  <a href="https://mcpservers.org/servers/cqkking/gemini-wsl-mcp"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org" height="20" /></a>
 </p>
 
 <p>
