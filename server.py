@@ -235,11 +235,36 @@ def _base_url(request: Request) -> str:
 # ---------------------------------------------------------------------------
 # Path Resolution & Subprocess Helpers
 # ---------------------------------------------------------------------------
+SENSITIVE_DIR_NAMES = {".ssh", ".aws", ".gnupg"}
+SENSITIVE_FILE_SUFFIXES = {".key", ".pem", ".p12", ".pfx"}
+SENSITIVE_FILE_NAMES = {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "tokens.json"}
+ALLOWED_ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _is_sensitive_path(candidate: Path) -> bool:
+    parts_lower = [part.lower() for part in candidate.parts]
+    if any(part in SENSITIVE_DIR_NAMES for part in parts_lower):
+        return True
+    name = candidate.name.lower()
+    if name in SENSITIVE_FILE_NAMES:
+        return True
+    if candidate.suffix.lower() in SENSITIVE_FILE_SUFFIXES:
+        return True
+    if (name == ".env" or name.startswith(".env.")) and name not in ALLOWED_ENV_TEMPLATES:
+        return True
+    return False
+
+
 def _safe_path(rel_path: str = ".") -> Path:
     p = Path(rel_path).expanduser()
     candidate = p.resolve() if p.is_absolute() else (WORKSPACE_ROOT / p).resolve()
-    if not UNRESTRICTED_MODE and not candidate.is_relative_to(WORKSPACE_ROOT):
-        raise ValueError(f"Path escapes WORKSPACE_ROOT ({WORKSPACE_ROOT}): {rel_path}")
+    if not UNRESTRICTED_MODE:
+        if not candidate.is_relative_to(WORKSPACE_ROOT):
+            raise ValueError(f"Path escapes WORKSPACE_ROOT ({WORKSPACE_ROOT}): {rel_path}")
+        if _is_sensitive_path(candidate):
+            raise ValueError(
+                f"Access to sensitive path is blocked in Safe Mode: {rel_path}"
+            )
     return candidate
 
 
@@ -420,9 +445,41 @@ def search_text(
     """
     target = _safe_path(rel_path)
     if shutil.which("rg"):
-        cmd = ["rg", "-n", "--max-count", "50", "--", pattern, str(target)]
+        cmd = ["rg", "-n", "--max-count", "50"]
+        if not UNRESTRICTED_MODE:
+            cmd.extend([
+                "--glob", "!.ssh/**",
+                "--glob", "!.aws/**",
+                "--glob", "!.gnupg/**",
+                "--glob", "!.env",
+                "--glob", "!.env.*",
+                "--glob", ".env.example",
+                "--glob", ".env.sample",
+                "--glob", ".env.template",
+                "--glob", "!*.key",
+                "--glob", "!*.pem",
+                "--glob", "!*.p12",
+                "--glob", "!*.pfx",
+                "--glob", "!tokens.json",
+            ])
+        cmd.extend(["--", pattern, str(target)])
     else:
-        cmd = ["grep", "-rn", "-m", "50", "--", pattern, str(target)]
+        cmd = ["grep", "-rn", "-m", "50"]
+        if not UNRESTRICTED_MODE:
+            cmd.extend([
+                "--exclude-dir=.ssh",
+                "--exclude-dir=.aws",
+                "--exclude-dir=.gnupg",
+                "--exclude=.env",
+                "--exclude=.env.local",
+                "--exclude=.env.production",
+                "--exclude=*.key",
+                "--exclude=*.pem",
+                "--exclude=*.p12",
+                "--exclude=*.pfx",
+                "--exclude=tokens.json",
+            ])
+        cmd.extend(["--", pattern, str(target)])
     return _run_subprocess(cmd, cwd=WORKSPACE_ROOT, timeout=30)
 
 

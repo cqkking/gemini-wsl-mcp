@@ -173,3 +173,6 @@ jobs:
 
           asyncio.run(run_tests())
           EOF
+
+      - name: Run Safe Mode security unit tests
+        run: python -m unittest discover -s tests -v

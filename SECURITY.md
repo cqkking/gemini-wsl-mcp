@@ -21,7 +21,7 @@ We aim to acknowledge reports within 48 hours and release a patched version as q
 
 Because `gemini-wsl-mcp` bridges a cloud MCP client to your local WSL2/Linux environment over HTTPS, follow these minimum hardening practices:
 
-1. **Keep Safe Mode enabled (`UNRESTRICTED_MODE=false`)** unless you explicitly need raw shell access.
+1. **Keep Safe Mode enabled (`UNRESTRICTED_MODE=false`)** unless you explicitly need raw shell access — Safe Mode enforces `WORKSPACE_ROOT` containment, `shell=False` command allowlists, and blocks access/search on sensitive paths (`.ssh`, `.aws`, `.gnupg`, `.env*`, `*.key`, `*.pem`, `tokens.json`; template files like `.env.example` remain readable).
 2. **Restrict `WORKSPACE_ROOT`** to a dedicated project directory (never `/`, `/home`, or `~/.ssh`).
 3. **Lock down Tailscale SSH ACLs** so the WSL2 bridge node can only reach explicitly tagged target hosts and non-root users.
 4. **Disable public ingress when idle** (e.g. `tailscale funnel off`) if you only use the bridge intermittently.
