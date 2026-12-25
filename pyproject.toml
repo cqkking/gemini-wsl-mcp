@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gemini-wsl-mcp"
+version = "1.0.1"
+description = "Self-hosted Remote MCP server (Streamable HTTP + OAuth 2.0 PKCE + --stdio) bridging Gemini Web/Mobile, Claude, ChatGPT, and Cursor to WSL2, Linux servers, and OpenWrt routers over Tailscale SSH."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "cqkking" }]
+keywords = [
+    "mcp",
+    "mcp-server",
+    "gemini",
+    "claude-mcp",
+    "wsl2",
+    "tailscale",
+    "ssh",
+    "openwrt",
+    "streamable-http",
+    "oauth2",
+    "self-hosted",
+]
+dependencies = [
+    "mcp>=1.9.0,<2",
+    "uvicorn>=0.58.0",
+    "starlette>=1.11.2",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.37",
+]
+
+[project.urls]
+Homepage = "https://github.com/cqkking/gemini-wsl-mcp"
+Repository = "https://github.com/cqkking/gemini-wsl-mcp"
+Issues = "https://github.com/cqkking/gemini-wsl-mcp/issues"
+
+[project.scripts]
+gemini-wsl-mcp = "server:main"
+
+[tool.setuptools]
+py-modules = ["server"]

@@ -20,8 +20,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: pip install --no-cache-dir -r requirements.txt
+      - name: Install dependencies and package entry point
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+          pip install --no-cache-dir --no-deps .
 
       - name: Syntax check Python & shell scripts
         run: |
@@ -59,7 +61,7 @@ jobs:
           import sys
 
           proc = subprocess.Popen(
-              [sys.executable, "server.py", "--stdio"],
+              ["gemini-wsl-mcp", "--stdio"],
               stdin=subprocess.PIPE,
               stdout=subprocess.PIPE,
               stderr=subprocess.PIPE,

@@ -1068,10 +1068,14 @@ app = Starlette(
 app.add_middleware(MCPAuthMiddleware)
 
 
-if __name__ == "__main__":
+def main() -> None:
     if "--stdio" in sys.argv:
         mcp.run(transport="stdio")
         raise SystemExit(0)
     if not (OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET and ADMIN_PIN):
         raise SystemExit("ERROR: OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, and ADMIN_PIN must be set in .env")
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@
 
 # gemini-wsl-mcp
 
-**让 Gemini 网页版 / 移动端直连你的 WSL2、Linux VPS 与 OpenWrt 路由器，用现有订阅额度跑通原生 Linux 自动开发闭环。**
+**源于 Gemini 网页版 / 移动端原生开发痛点，基于标准 MCP（Streamable HTTP + OAuth 2.0 PKCE + `--stdio`）——让 Gemini、Claude、ChatGPT 与 Cursor 直连你的 WSL2、Linux VPS 与 OpenWrt 路由器。**
 
 <p>
   <a href="README.md">English</a> | <strong>简体中文</strong>
@@ -20,6 +20,7 @@
 </p>
 
 <p>
+  <a href="#多客户端兼容">多客户端</a> ·
   <a href="#实战效果演示">实战演示</a> ·
   <a href="#3-步快速部署">3 步部署</a> ·
   <a href="#架构与核心能力">架构能力</a> ·
@@ -35,6 +36,18 @@
 > 1. **告别 PowerShell 兼容性拉扯**：Rust/Cargo、Makefile、Shell 脚本、OpenWrt SDK 等原生 Linux 工具链，不再因路径分隔符、引号转义和 CRLF 反复报错。
 > 2. **打通 Windows 无法自动闭环的断层**：绕开本地沙箱不支持 `\\wsl$\...` 的限制，直接用 Gemini 网页/移动端现有订阅额度完成“改代码 → 编译 → 跑测试 → 自修复”，**零额外 API 费用**。
 > 3. **把额度和精力花在真实研发上**：砍掉复制粘贴日志与反复修环境的无效轮次，并顺手通过 SSH / SCP 统一运维你的路由器与多台 VPS。
+
+---
+
+## 多客户端兼容
+
+项目起点是打通 **Gemini 桌面端 / 网页版 / 移动端** 的 WSL2 原生开发闭环，但底层严格遵循标准 MCP 协议，同一套服务可直接复用到主流 AI 客户端：
+
+| 客户端 | 传输协议 | 认证方式 | 接入方式 |
+| --- | --- | --- | --- |
+| **Gemini 网页版 / 移动端** | 远端 `Streamable HTTP` | OAuth 2.0 PKCE + `ADMIN_PIN` | 原生 `+ Custom` 连接器（复用现有订阅，零额外 API 费） |
+| **Claude Desktop / Cursor / Claude Code** | 本地 `--stdio`（或 `mcp-remote`） | 本地进程 / OAuth 2.0 | 一行 `uvx --from git+https://github.com/cqkking/gemini-wsl-mcp gemini-wsl-mcp --stdio` |
+| **Claude Web / ChatGPT Connectors** | 远端 `Streamable HTTP` | OAuth 2.0 PKCE + `ADMIN_PIN` | 标准 Remote MCP 端点（`https://<你的公网域名>/mcp`） |
 
 ---
 
@@ -189,14 +202,19 @@ powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<你的用户名>\ge
 本项目原生支持标准 **MCP Streamable HTTP** 与 **`--stdio`**，除 Gemini 外也可直接接入其他主流 MCP 客户端：
 
 - **ChatGPT Connectors / Claude Web（Remote MCP）**：添加 `https://<你的公网域名>/mcp` 并完成 OAuth 2.0 + PKCE + `ADMIN_PIN` 授权。
-- **Claude Desktop / Cursor（本地 `--stdio` 直连）**：
+- **Claude Desktop / Cursor / Claude Code（`uvx` 零克隆一键运行）**：
 
 ```json
 {
   "mcpServers": {
     "wsl2": {
-      "command": "/home/<你的用户名>/gemini-wsl-mcp/.venv/bin/python",
-      "args": ["/home/<你的用户名>/gemini-wsl-mcp/server.py", "--stdio"],
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/cqkking/gemini-wsl-mcp",
+        "gemini-wsl-mcp",
+        "--stdio"
+      ],
       "env": {
         "WORKSPACE_ROOT": "/home/<你的用户名>/dev",
         "UNRESTRICTED_MODE": "false"

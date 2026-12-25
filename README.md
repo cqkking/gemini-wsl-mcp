@@ -2,7 +2,7 @@
 
 # gemini-wsl-mcp
 
-**Connect Gemini Web & Mobile directly to your WSL2, Linux VPS, and OpenWrt routers — run native Linux dev loops on your existing Gemini subscription.**
+**Born for Gemini Web & Mobile, built on standard MCP (Streamable HTTP + OAuth 2.0 PKCE + `--stdio`) — connect Gemini, Claude, ChatGPT, and Cursor directly to WSL2, Linux VPS, and OpenWrt routers.**
 
 <p>
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
@@ -20,6 +20,7 @@
 </p>
 
 <p>
+  <a href="#client-compatibility">Clients</a> ·
   <a href="#workflow-demo">Workflow Demo</a> ·
   <a href="#3-step-quickstart">3-Step Setup</a> ·
   <a href="#architecture--highlights">Architecture</a> ·
@@ -35,6 +36,18 @@
 > 1. **End PowerShell compatibility friction**: Run Rust/Cargo, Makefiles, POSIX shell scripts, and OpenWrt SDKs natively in Linux Bash without path, quoting, or CRLF failures.
 > 2. **Close the broken Windows dev loop**: Bypass `\\wsl$\...` sandbox limits and run `edit → build → test → auto-fix` using your existing Gemini web/mobile subscription with **zero extra API cost**.
 > 3. **Save quota and focus**: Stop burning turns on shell workarounds and log pasting — plus manage your routers and VPSs from the same chat via SSH/SCP.
+
+---
+
+## Client Compatibility
+
+Started to solve the **Gemini Desktop / Web / Mobile** WSL2 dev loop without extra API fees, and engineered on standard MCP so you can reuse the exact same bridge across all major AI clients:
+
+| Client | Transport | Auth | Setup |
+| --- | --- | --- | --- |
+| **Gemini Web & Mobile** | Remote `Streamable HTTP` | OAuth 2.0 PKCE + `ADMIN_PIN` | Native `+ Custom` connector (existing subscription, $0 extra API cost) |
+| **Claude Desktop / Cursor / Claude Code** | Local `--stdio` (or `mcp-remote`) | Local process / OAuth 2.0 | One-command `uvx --from git+https://github.com/cqkking/gemini-wsl-mcp gemini-wsl-mcp --stdio` |
+| **Claude Web & Mobile / ChatGPT Connectors** | Remote `Streamable HTTP` | OAuth 2.0 PKCE + `ADMIN_PIN` | Standard remote MCP connector URL (`https://<your-domain>/mcp`) |
 
 ---
 
@@ -188,14 +201,19 @@ powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<your-user>\gemini-w
 `gemini-wsl-mcp` speaks standard **MCP Streamable HTTP** and **`--stdio`**, so it works across major MCP clients beyond Gemini:
 
 - **ChatGPT Connectors / Claude Web (Remote MCP)**: Add `https://<your-public-domain>/mcp` as a custom remote MCP connector and complete the OAuth 2.0 + PKCE + `ADMIN_PIN` flow.
-- **Claude Desktop / Cursor (via local `--stdio`)**:
+- **Claude Desktop / Cursor / Claude Code (zero-clone via `uvx`)**:
 
 ```json
 {
   "mcpServers": {
     "wsl2": {
-      "command": "/home/<user>/gemini-wsl-mcp/.venv/bin/python",
-      "args": ["/home/<user>/gemini-wsl-mcp/server.py", "--stdio"],
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/cqkking/gemini-wsl-mcp",
+        "gemini-wsl-mcp",
+        "--stdio"
+      ],
       "env": {
         "WORKSPACE_ROOT": "/home/<user>/dev",
         "UNRESTRICTED_MODE": "false"
