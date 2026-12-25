@@ -40,6 +40,12 @@
 
 ## Workflow Demo
 
+> 🎬 **Watch the 71s Video Demo**: [Control WSL2, Linux & OpenWrt from Gemini Mobile (YouTube Shorts)](https://youtube.com/shorts/NpiTuVRK3Ys)
+
+<p align="center">
+  <img src="assets/demo.gif" alt="gemini-wsl-mcp 12s Workflow Overview" width="360" />
+</p>
+
 Once connected, send a single prompt from **Gemini Web or Mobile** to run an end-to-end cross-host loop:
 
 ```text
@@ -177,6 +183,44 @@ powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<your-user>\gemini-w
 </details>
 
 <details>
+<summary><strong>4b. Multi-Client Setup (Claude Desktop, Cursor, ChatGPT Connectors & Local Stdio)</strong></summary>
+
+`gemini-wsl-mcp` speaks standard **MCP Streamable HTTP** and **`--stdio`**, so it works across major MCP clients beyond Gemini:
+
+- **ChatGPT Connectors / Claude Web (Remote MCP)**: Add `https://<your-public-domain>/mcp` as a custom remote MCP connector and complete the OAuth 2.0 + PKCE + `ADMIN_PIN` flow.
+- **Claude Desktop / Cursor (via local `--stdio`)**:
+
+```json
+{
+  "mcpServers": {
+    "wsl2": {
+      "command": "/home/<user>/gemini-wsl-mcp/.venv/bin/python",
+      "args": ["/home/<user>/gemini-wsl-mcp/server.py", "--stdio"],
+      "env": {
+        "WORKSPACE_ROOT": "/home/<user>/dev",
+        "UNRESTRICTED_MODE": "false"
+      }
+    }
+  }
+}
+```
+
+- **Any stdio-only MCP client connecting to your remote HTTPS endpoint (via `mcp-remote`)**:
+
+```json
+{
+  "mcpServers": {
+    "wsl2-remote": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<your-public-domain>/mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
 <summary><strong>5. Operations & Troubleshooting</strong></summary>
 
 ```bash
@@ -206,6 +250,29 @@ Exposing a local dev environment over HTTPS demands defense in depth. Four layer
 2. **Safe Mode least-privilege isolation**: File tools enforce strict `WORKSPACE_ROOT` path containment; commands run via `subprocess(..., shell=False)` with explicit allowlists to block shell injection.
 3. **Locked-down local credentials**: Both `.env` and persisted OAuth tokens (`~/.config/gemini-wsl-mcp/tokens.json`) are created with `chmod 600` and excluded via `.gitignore`.
 4. **DNS Rebinding protection**: `TransportSecuritySettings` restricts accepted `Host` headers to `localhost`, `PUBLIC_BASE_URL`, and `EXTRA_ALLOWED_HOSTS`.
+5. **Network-layer Tailscale SSH ACL isolation (Recommended)**: To prevent prompt injection from pivoting laterally across your tailnet, tag your WSL2 bridge node (`tag:mcp-bridge`) and restrict its Tailscale SSH ACL to explicit target tags and non-root users only. See [SECURITY.md](SECURITY.md) for the full hardening checklist and vulnerability reporting policy.
+
+<details>
+<summary><strong>Example: Minimal Tailscale SSH ACL Policy (Least Privilege)</strong></summary>
+
+```json
+{
+  "tagOwners": {
+    "tag:mcp-bridge": ["autogroup:admin"],
+    "tag:dev-targets": ["autogroup:admin"]
+  },
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["tag:mcp-bridge"],
+      "dst": ["tag:dev-targets"],
+      "users": ["deploy"]
+    }
+  ]
+}
+```
+
+</details>
 
 ---
 

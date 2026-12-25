@@ -41,6 +41,11 @@
 ## 实战效果演示
 
 > 📺 **B站 2 分钟演示视频**：[Windows 用 Gemini 桌面端写代码太痛苦？开源 WSL2 MCP 桥接方案，白嫖网页额度还能手机远程控！](https://www.bilibili.com/video/BV1ekUSzqErD)
+> 🎬 **YouTube Shorts 60 秒速览**：[中文版](https://youtube.com/shorts/39T1eF9bJy0) · [English](https://youtube.com/shorts/NpiTuVRK3Ys)
+
+<p align="center">
+  <img src="assets/demo.gif" alt="gemini-wsl-mcp 12秒核心流程速览" width="360" />
+</p>
 
 绑定完成后，直接在 **Gemini 网页端或手机端** 发一句话，即可自动跑完跨环境闭环：
 
@@ -179,6 +184,44 @@ powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<你的用户名>\ge
 </details>
 
 <details>
+<summary><strong>4b. 多客户端接入（Claude Desktop / Cursor / ChatGPT Connectors / 本地 Stdio）</strong></summary>
+
+本项目原生支持标准 **MCP Streamable HTTP** 与 **`--stdio`**，除 Gemini 外也可直接接入其他主流 MCP 客户端：
+
+- **ChatGPT Connectors / Claude Web（Remote MCP）**：添加 `https://<你的公网域名>/mcp` 并完成 OAuth 2.0 + PKCE + `ADMIN_PIN` 授权。
+- **Claude Desktop / Cursor（本地 `--stdio` 直连）**：
+
+```json
+{
+  "mcpServers": {
+    "wsl2": {
+      "command": "/home/<你的用户名>/gemini-wsl-mcp/.venv/bin/python",
+      "args": ["/home/<你的用户名>/gemini-wsl-mcp/server.py", "--stdio"],
+      "env": {
+        "WORKSPACE_ROOT": "/home/<你的用户名>/dev",
+        "UNRESTRICTED_MODE": "false"
+      }
+    }
+  }
+}
+```
+
+- **通过 `mcp-remote` 连接远端 HTTPS 端点**：
+
+```json
+{
+  "mcpServers": {
+    "wsl2-remote": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<你的公网域名>/mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
 <summary><strong>5. 常用运维命令与常见报错速查</strong></summary>
 
 ```bash
@@ -208,6 +251,29 @@ bash ~/gemini-wsl-mcp/uninstall.sh                    # 一键卸载服务
 2. **默认 Safe Mode 最小权限隔离**：所有文件读写强制校验绝对路径不逃逸 `WORKSPACE_ROOT`；命令执行采用 `subprocess(..., shell=False)` 参数数组加白名单，从根源阻断命令注入。
 3. **凭据本地加密落盘**：`.env` 与持久化 OAuth Token（`~/.config/gemini-wsl-mcp/tokens.json`）均强制 `chmod 600` 权限，且已被 `.gitignore` 严格排除。
 4. **DNS Rebinding 防护**：自动启用 `TransportSecuritySettings`，仅放行 `localhost`、`PUBLIC_BASE_URL` 与显式配置的 `EXTRA_ALLOWED_HOSTS`。
+5. **网络层 Tailscale SSH ACL 最小权限隔离（推荐）**：为防范 Prompt Injection 借助 WSL2 节点横向移动至整个 Tailnet，建议为桥接节点打上 `tag:mcp-bridge` 并通过 ACL 限制仅能以非 root 用户访问指定目标节点（详见 [SECURITY.md](SECURITY.md)）。
+
+<details>
+<summary><strong>示例：最小权限 Tailscale SSH ACL 策略</strong></summary>
+
+```json
+{
+  "tagOwners": {
+    "tag:mcp-bridge": ["autogroup:admin"],
+    "tag:dev-targets": ["autogroup:admin"]
+  },
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["tag:mcp-bridge"],
+      "dst": ["tag:dev-targets"],
+      "users": ["deploy"]
+    }
+  ]
+}
+```
+
+</details>
 
 ---
 
