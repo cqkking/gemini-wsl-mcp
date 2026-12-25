@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gemini-wsl-mcp"
-version = "1.0.1"
+version = "1.0.2"
 description = "Self-hosted Remote MCP server (Streamable HTTP + OAuth 2.0 PKCE + --stdio) bridging Gemini Web/Mobile, Claude, ChatGPT, and Cursor to WSL2, Linux servers, and OpenWrt routers over Tailscale SSH."
 readme = "README.md"
 license = { text = "MIT" }
