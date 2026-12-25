@@ -12,11 +12,9 @@
   <a href="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml"><img src="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp"><img src="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp/badges/score.svg" alt="Glama MCP Score" height="20" /></a>
   <a href="https://mcpservers.org/servers/cqkking/gemini-wsl-mcp"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org" height="20" /></a>
+  <a href="https://github.com/cqkking/gemini-wsl-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/cqkking/gemini-wsl-mcp?color=10B981" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-10B981" alt="MCP Streamable HTTP" />
-  <img src="https://img.shields.io/badge/Auth-OAuth%202.0%20%2B%20PKCE-6366F1" alt="OAuth 2.0 + PKCE" />
-  <img src="https://img.shields.io/badge/Ingress-Tailscale%20First-0EA5E9" alt="Tailscale First" />
 </p>
 
 <p>
@@ -33,9 +31,9 @@
 ![Windows PowerShell 痛点 vs gemini-wsl-mcp 原生闭环对比](assets/pain-vs-value.svg)
 
 > **为什么需要它？**
-> 1. **告别 PowerShell 兼容性拉扯**：Rust/Cargo、Makefile、Shell 脚本、OpenWrt SDK 等原生 Linux 工具链，不再因路径分隔符、引号转义和 CRLF 反复报错。
-> 2. **打通 Windows 无法自动闭环的断层**：绕开本地沙箱不支持 `\\wsl$\...` 的限制，直接用 Gemini 网页/移动端现有订阅额度完成“改代码 → 编译 → 跑测试 → 自修复”，**零额外 API 费用**。
-> 3. **把额度和精力花在真实研发上**：砍掉复制粘贴日志与反复修环境的无效轮次，并顺手通过 SSH / SCP 统一运维你的路由器与多台 VPS。
+> - **Windows 上跑原生 Linux 闭环**：直接在 WSL2 内执行 `cargo` / `pytest` / `npm` / `go` 与 Shell 脚本，彻底告别 PowerShell 转义报错与手动复制日志。
+> - **手机与跨机远程运维**：主机不休眠即可在出门时用手机触发代码构建，或通过 SSH/SCP 顺手管理 OpenWrt 软路由与多台 VPS。
+> - **标准 MCP + 纵深安全**：完整支持 OAuth 2.0 PKCE + RFC 7591 DCR、Safe Mode 敏感路径守卫以及 `uvx` 零克隆本地 `--stdio`。
 
 ---
 
@@ -80,7 +78,7 @@ Gemini 自动执行工具链：
 
 ```mermaid
 flowchart LR
-    A["Gemini Web / Mobile App<br/>+ Custom Connector"] -->|"HTTPS Streamable HTTP<br/>OAuth 2.0 Bearer"| B["HTTPS Ingress<br/>Tailscale Funnel (首选)<br/>或 Cloudflare Tunnel / Caddy / Nginx"]
+    A["Gemini Web/Mobile · Claude<br/>ChatGPT Connectors · Cursor"] -->|"HTTPS Streamable HTTP<br/>OAuth 2.0 PKCE + DCR"| B["HTTPS Ingress<br/>Tailscale Funnel (首选)<br/>或 Cloudflare Tunnel / Caddy / Nginx"]
     B -->|"127.0.0.1:8765"| C["Remote MCP Server<br/>WSL2 / Linux VPS / ARM SBC<br/>systemd + 60s Watchdog"]
     C --> D["Local Dev Environment<br/>read / write / git / cargo / bash"]
     C -->|"Tailscale SSH (首选)<br/>或标准 SSH / SCP"| E["Remote Targets<br/>OpenWrt Router / VPS / Homelab"]
@@ -90,15 +88,15 @@ flowchart LR
 - **三层自愈，重启不掉线**：
   - `stateless_http=True` 无状态 MCP + 磁盘持久化 OAuth Token（`chmod 600`），进程崩溃重启后 Gemini 下一次调用无缝继续，**无需重新授权**；
   - `systemd` 无限秒级拉起（`Restart=always`, `StartLimitIntervalSec=0`, `MemoryMax=2G`）+ 60 秒看门狗探活 `/health` 并自动补齐 Funnel 映射。
-- **已内置全部实战避坑修复**：锁定 `mcp>=1.9.0,<2` 避免 2.x 导入破坏、自动配置 `TransportSecuritySettings` 避免 `421 Misdirected Request`、完整实现 RFC 9728 / RFC 8414 发现端点。
+- **已内置全部实战避坑修复**：锁定 `mcp>=1.9.0,<2` 避免 2.x 导入破坏、自动配置 `TransportSecuritySettings` 避免 `421 Misdirected Request`、完整实现 RFC 9728 / RFC 8414 发现端点、RFC 7591 DCR 与 PKCE `S256`。
 
 <details>
 <summary><strong>查看全部 12 个内置 MCP 工具与权限矩阵</strong></summary>
 
 | 工具名 | 作用 | Safe Mode（默认） | Unrestricted Mode |
 |---|---|---|---|
-| `list_dir` / `read_file` / `search_text` | 目录浏览、按行读文件、`rg/grep` 搜索 | 限 `WORKSPACE_ROOT` | 任意路径 |
-| `write_file` / `replace_in_file` | 写入或精确局部替换文件 | 限 `WORKSPACE_ROOT` | 任意路径 |
+| `list_dir` / `read_file` / `search_text` | 目录浏览、按行读文件、`rg/grep` 搜索 | 限 `WORKSPACE_ROOT`（拦截敏感路径） | 任意路径 |
+| `write_file` / `replace_in_file` | 写入或精确局部替换文件 | 限 `WORKSPACE_ROOT`（拦截敏感路径） | 任意路径 |
 | `git_cmd` | 执行 Git 命令 | 白名单子命令 | 无限制 |
 | `run_dev_cmd` | 运行 `cargo`/`rustc`/`pytest`/`npm`/`go` 等 | 白名单工具 | 无限制 |
 | `wsl_shell` | 执行任意 `bash -lc` 命令 | 禁用 | 启用 |
@@ -111,9 +109,27 @@ flowchart LR
 
 ## 3 步快速部署
 
-> **前置条件**：WSL2 / Linux 已开启 `systemd`；Gemini 账号在 [自定义连接器页面](https://gemini.google.com/customize/connectors) 可看到 **+ Custom** 入口。
+### 方式 A：10 秒本地尝鲜（`uvx` 零克隆）
 
-### 第 1 步：克隆并一键安装（首选 Tailscale）
+如果你使用 **Claude Desktop、Cursor 或 Claude Code**，无需克隆仓库或建虚拟环境，直接写入 MCP 配置即可运行：
+
+```json
+{
+  "mcpServers": {
+    "wsl2": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/cqkking/gemini-wsl-mcp", "gemini-wsl-mcp", "--stdio"],
+      "env": { "WORKSPACE_ROOT": "/home/<你的用户名>/projects", "UNRESTRICTED_MODE": "false" }
+    }
+  }
+}
+```
+
+### 方式 B：3 步远端自托管（Gemini 网页/手机端、Claude Web、ChatGPT）
+
+> **前置条件**：WSL2 / Linux 已开启 `systemd`；Gemini 账号在 [自定义连接器页面](https://gemini.google.com/customize/connectors) 可看到 **+ Custom** 入口（或在 Claude / ChatGPT 中启用 Remote MCP）。
+
+#### 第 1 步：克隆并一键安装（首选 Tailscale）
 
 ```bash
 git clone https://github.com/cqkking/gemini-wsl-mcp.git ~/gemini-wsl-mcp
@@ -128,14 +144,14 @@ bash install.sh --workspace /home/$USER/projects
 
 脚本会自动完成虚拟环境安装、强随机密钥生成、`systemd` 守护与 60 秒看门狗配置，并在末尾打印连接所需的 4 项凭据。
 
-### 第 2 步：在 Gemini 网页端绑定连接器
+#### 第 2 步：在 Gemini 网页端绑定连接器（或接入 Claude / ChatGPT）
 
 1. 打开 `https://gemini.google.com/customize/connectors` → 点击 **+ Custom**；
 2. **MCP Server URL** 填入 `https://<你的公网域名>/mcp`；
 3. 展开 **Additional settings（Show more）**，填入脚本输出的 `OAUTH_CLIENT_ID` 和 `OAUTH_CLIENT_SECRET`；
 4. 点击 **Next** → 在本地授权页输入 `ADMIN_PIN` 并点 **Approve Access** → 返回 Gemini 确认 **Connect**。
 
-### 第 3 步：开始使用
+#### 第 3 步：开始使用
 
 在任意 Gemini 网页或手机端对话中输入 `@你的连接器名称`，即可直接操作 WSL2 与远端主机。
 
@@ -263,10 +279,10 @@ bash ~/gemini-wsl-mcp/uninstall.sh                    # 一键卸载服务
 
 ## 安全设计
 
-把本机开发环境接入公网 HTTPS 必须建立在严格的纵深防御之上，本项目默认内置 4 道防线：
+把本机开发环境接入公网 HTTPS 必须建立在严格的纵深防御之上，本项目默认内置 5 道防线：
 
-1. **强制 OAuth 2.0 + PKCE `S256` + Admin PIN**：`/mcp` 端点拒绝一切未携带有效 Bearer Token 的请求；首次授权必须由本人在浏览器输入 `.env` 中随机生成的 `ADMIN_PIN` 确认。
-2. **默认 Safe Mode 最小权限隔离**：所有文件读写强制校验绝对路径不逃逸 `WORKSPACE_ROOT`；命令执行采用 `subprocess(..., shell=False)` 参数数组加白名单，从根源阻断命令注入。
+1. **强制 OAuth 2.0 + PKCE `S256` + RFC 7591 DCR + Admin PIN**：`/mcp` 端点拒绝一切未携带有效 Bearer Token 的请求；无论是 Gemini 静态凭证还是 Claude/ChatGPT/`mcp-remote` 动态注册客户端，均强制白名单回调校验、PKCE `S256` 与本人浏览器输入 `ADMIN_PIN` 人工审批。
+2. **默认 Safe Mode 最小权限与敏感路径守卫**：所有文件读写、搜索（`rg`/`grep`）、命令工作目录与 SCP 均强制限定在 `WORKSPACE_ROOT` 内，并自动拦截 `.ssh`、`.aws`、`.gnupg`、`.env*`、`*.key`、`*.pem`、`*.p12`、`tokens.json`（保留 `.env.example` 等模板可读）；命令执行采用 `subprocess(..., shell=False)` 参数数组加白名单阻断注入。
 3. **凭据本地加密落盘**：`.env` 与持久化 OAuth Token（`~/.config/gemini-wsl-mcp/tokens.json`）均强制 `chmod 600` 权限，且已被 `.gitignore` 严格排除。
 4. **DNS Rebinding 防护**：自动启用 `TransportSecuritySettings`，仅放行 `localhost`、`PUBLIC_BASE_URL` 与显式配置的 `EXTRA_ALLOWED_HOSTS`。
 5. **网络层 Tailscale SSH ACL 最小权限隔离（推荐）**：为防范 Prompt Injection 借助 WSL2 节点横向移动至整个 Tailnet，建议为桥接节点打上 `tag:mcp-bridge` 并通过 ACL 限制仅能以非 root 用户访问指定目标节点（详见 [SECURITY.md](SECURITY.md)）。

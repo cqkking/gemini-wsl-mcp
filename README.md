@@ -12,11 +12,9 @@
   <a href="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml"><img src="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp"><img src="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp/badges/score.svg" alt="Glama MCP Score" height="20" /></a>
   <a href="https://mcpservers.org/servers/cqkking/gemini-wsl-mcp"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org" height="20" /></a>
+  <a href="https://github.com/cqkking/gemini-wsl-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/cqkking/gemini-wsl-mcp?color=10B981" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-10B981" alt="MCP Streamable HTTP" />
-  <img src="https://img.shields.io/badge/Auth-OAuth%202.0%20%2B%20PKCE-6366F1" alt="OAuth 2.0 + PKCE" />
-  <img src="https://img.shields.io/badge/Ingress-Tailscale%20First-0EA5E9" alt="Tailscale First" />
 </p>
 
 <p>
@@ -33,9 +31,9 @@
 ![Windows PowerShell Pain Points vs gemini-wsl-mcp Native Linux Loop](assets/pain-vs-value.en.svg)
 
 > **Why use this?**
-> 1. **End PowerShell compatibility friction**: Run Rust/Cargo, Makefiles, POSIX shell scripts, and OpenWrt SDKs natively in Linux Bash without path, quoting, or CRLF failures.
-> 2. **Close the broken Windows dev loop**: Bypass `\\wsl$\...` sandbox limits and run `edit → build → test → auto-fix` using your existing Gemini web/mobile subscription with **zero extra API cost**.
-> 3. **Save quota and focus**: Stop burning turns on shell workarounds and log pasting — plus manage your routers and VPSs from the same chat via SSH/SCP.
+> - **Native Linux dev loop on Windows**: Run `cargo`, `pytest`, `npm`, `go`, and POSIX scripts directly inside WSL2 — no PowerShell escaping bugs or copy-paste debugging.
+> - **Remote & mobile control**: Keep your PC or Linux server awake and run builds or manage OpenWrt routers / VPS nodes over SSH from your phone.
+> - **Standard MCP + defense in depth**: Supports OAuth 2.0 PKCE + RFC 7591 DCR, Safe Mode path/secret isolation, and zero-clone `uvx --stdio`.
 
 ---
 
@@ -79,7 +77,7 @@ Gemini autonomously executes:
 
 ```mermaid
 flowchart LR
-    A["Gemini Web / Mobile App<br/>+ Custom Connector"] -->|"HTTPS Streamable HTTP<br/>OAuth 2.0 Bearer"| B["HTTPS Ingress<br/>Tailscale Funnel (Recommended)<br/>or Cloudflare Tunnel / Caddy / Nginx"]
+    A["Gemini Web/Mobile · Claude<br/>ChatGPT Connectors · Cursor"] -->|"HTTPS Streamable HTTP<br/>OAuth 2.0 PKCE + DCR"| B["HTTPS Ingress<br/>Tailscale Funnel (Recommended)<br/>or Cloudflare Tunnel / Caddy / Nginx"]
     B -->|"127.0.0.1:8765"| C["Remote MCP Server<br/>WSL2 / Linux VPS / ARM SBC<br/>systemd + 60s Watchdog"]
     C --> D["Local Dev Environment<br/>read / write / git / cargo / bash"]
     C -->|"Tailscale SSH (Recommended)<br/>or Standard SSH / SCP"| E["Remote Targets<br/>OpenWrt Router / VPS / Homelab"]
@@ -89,15 +87,15 @@ flowchart LR
 - **Self-healing with zero-reauth restarts**:
   - `stateless_http=True` MCP + disk-persisted OAuth tokens (`chmod 600`) mean Gemini's very next tool call succeeds after a crash or reboot with **no re-authentication**;
   - `systemd` (`Restart=always`, `StartLimitIntervalSec=0`, `MemoryMax=2G`) + 60-second `/health` watchdog timer that restarts hung processes and restores Funnel mappings.
-- **Real-world gotchas already fixed**: Pins `mcp>=1.9.0,<2`, configures `TransportSecuritySettings` to prevent `421 Misdirected Request`, and implements full RFC 9728 / RFC 8414 discovery + PKCE `S256`.
+- **Real-world gotchas already fixed**: Pins `mcp>=1.9.0,<2`, configures `TransportSecuritySettings` to prevent `421 Misdirected Request`, and implements full RFC 9728 / RFC 8414 discovery + RFC 7591 DCR + PKCE `S256`.
 
 <details>
 <summary><strong>View all 12 built-in MCP tools & permission matrix</strong></summary>
 
 | Tool | Purpose | Safe Mode (Default) | Unrestricted Mode |
 |---|---|---|---|
-| `list_dir` / `read_file` / `search_text` | Browse dirs, read line slices, search via `rg`/`grep` | `WORKSPACE_ROOT` only | Any path |
-| `write_file` / `replace_in_file` | Create/overwrite files or apply exact replacements | `WORKSPACE_ROOT` only | Any path |
+| `list_dir` / `read_file` / `search_text` | Browse dirs, read line slices, search via `rg`/`grep` | `WORKSPACE_ROOT` (sensitive paths blocked) | Any path |
+| `write_file` / `replace_in_file` | Create/overwrite files or apply exact replacements | `WORKSPACE_ROOT` (sensitive paths blocked) | Any path |
 | `git_cmd` | Run Git subcommands | Allowlisted subcommands | Unrestricted |
 | `run_dev_cmd` | Run `cargo`, `rustc`, `pytest`, `npm`, `make`, `go`, etc. | Allowlisted tools | Unrestricted |
 | `wsl_shell` | Execute arbitrary `bash -lc` commands | Disabled | Enabled |
@@ -110,9 +108,27 @@ flowchart LR
 
 ## 3-Step Quickstart
 
-> **Prerequisites**: `systemd` enabled in WSL2/Linux; **+ Custom** visible in [Gemini Connected Apps](https://gemini.google.com/customize/connectors).
+### Option A: 10-Second Local Tryout (`uvx`, zero clone)
 
-### Step 1: Clone & install (Tailscale recommended)
+For **Claude Desktop, Cursor, or Claude Code**, add this to your MCP client config (no repo clone or venv setup needed):
+
+```json
+{
+  "mcpServers": {
+    "wsl2": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/cqkking/gemini-wsl-mcp", "gemini-wsl-mcp", "--stdio"],
+      "env": { "WORKSPACE_ROOT": "/home/<user>/projects", "UNRESTRICTED_MODE": "false" }
+    }
+  }
+}
+```
+
+### Option B: Remote Self-Hosting (Gemini Web/Mobile, Claude Web & ChatGPT)
+
+> **Prerequisites**: `systemd` enabled in WSL2/Linux; **+ Custom** visible in [Gemini Connected Apps](https://gemini.google.com/customize/connectors) (or Remote MCP enabled in Claude / ChatGPT).
+
+#### Step 1: Clone & install (Tailscale recommended)
 
 ```bash
 git clone https://github.com/cqkking/gemini-wsl-mcp.git ~/gemini-wsl-mcp
@@ -127,14 +143,14 @@ bash install.sh --workspace /home/$USER/projects
 
 The installer sets up the Python venv, generates strong random credentials, registers `systemd` + the 60s watchdog, and prints your connection credentials.
 
-### Step 2: Connect in Gemini Web App
+#### Step 2: Connect in Gemini Web App (or Claude / ChatGPT)
 
 1. Open `https://gemini.google.com/customize/connectors` → click **+ Custom**;
 2. Set **MCP Server URL** to `https://<your-public-domain>/mcp`;
 3. Expand **Additional settings (Show more)** and paste `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`;
 4. Click **Next** → enter your `ADMIN_PIN` on the approval page → click **Approve Access** → confirm **Connect**.
 
-### Step 3: Start building
+#### Step 3: Start building
 
 Mention `@YourConnectorName` in any Gemini Web or Mobile chat to drive your WSL2 workspace and remote hosts.
 
@@ -262,10 +278,10 @@ bash ~/gemini-wsl-mcp/uninstall.sh                    # Uninstall systemd units
 
 ## Security by Design
 
-Exposing a local dev environment over HTTPS demands defense in depth. Four layers are built in by default:
+Exposing a local dev environment over HTTPS demands defense in depth. Five layers are built in by default:
 
-1. **Mandatory OAuth 2.0 + PKCE `S256` + Admin PIN**: `/mcp` rejects all unauthenticated requests; initial linking requires your randomly generated `ADMIN_PIN` on the browser consent page.
-2. **Safe Mode least-privilege isolation**: File tools enforce strict `WORKSPACE_ROOT` path containment; commands run via `subprocess(..., shell=False)` with explicit allowlists to block shell injection.
+1. **Mandatory OAuth 2.0 + PKCE `S256` + RFC 7591 DCR + Admin PIN**: `/mcp` rejects all unauthenticated requests; both static Gemini credentials and dynamically registered clients (Claude, ChatGPT, `mcp-remote`) enforce allowlisted redirect URIs, PKCE `S256`, and human `ADMIN_PIN` approval on consent.
+2. **Safe Mode least-privilege & secret guard**: File, search (`rg`/`grep`), command `cwd`, and SCP tools enforce `WORKSPACE_ROOT` containment and automatically block sensitive paths (`.ssh`, `.aws`, `.gnupg`, `.env*`, `*.key`, `*.pem`, `*.p12`, `tokens.json`; template files like `.env.example` remain readable). Commands run via `subprocess(..., shell=False)` with explicit allowlists.
 3. **Locked-down local credentials**: Both `.env` and persisted OAuth tokens (`~/.config/gemini-wsl-mcp/tokens.json`) are created with `chmod 600` and excluded via `.gitignore`.
 4. **DNS Rebinding protection**: `TransportSecuritySettings` restricts accepted `Host` headers to `localhost`, `PUBLIC_BASE_URL`, and `EXTRA_ALLOWED_HOSTS`.
 5. **Network-layer Tailscale SSH ACL isolation (Recommended)**: To prevent prompt injection from pivoting laterally across your tailnet, tag your WSL2 bridge node (`tag:mcp-bridge`) and restrict its Tailscale SSH ACL to explicit target tags and non-root users only. See [SECURITY.md](SECURITY.md) for the full hardening checklist and vulnerability reporting policy.
