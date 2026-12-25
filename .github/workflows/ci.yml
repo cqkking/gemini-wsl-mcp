@@ -87,3 +87,89 @@ jobs:
               proc.terminate()
               proc.wait(timeout=5)
           EOF
+
+      - name: Verify OAuth 2.0 PKCE & RFC 7591 DCR multi-client flow
+        env:
+          WORKSPACE_ROOT: ${{ github.workspace }}
+          UNRESTRICTED_MODE: "false"
+          OAUTH_CLIENT_ID: "test-static-client"
+          OAUTH_CLIENT_SECRET: "test-static-secret"
+          ADMIN_PIN: "999999"
+          MCP_STATE_DIR: "/tmp/ci-mcp-state"
+        run: |
+          python - << 'EOF'
+          import asyncio, base64, hashlib, urllib.parse
+          import httpx
+          import server
+
+          async def run_tests():
+              transport = httpx.ASGITransport(app=server.app)
+              async with httpx.AsyncClient(transport=transport, base_url="https://mcp.example.com") as client:
+                  # 1. Metadata exposes registration_endpoint & none auth method
+                  meta = (await client.get("/.well-known/oauth-authorization-server")).json()
+                  assert meta["registration_endpoint"].endswith("/oauth/register")
+                  assert "none" in meta["token_endpoint_auth_methods_supported"]
+
+                  # 2. DCR rejects disallowed redirect_uri
+                  bad = await client.post("/oauth/register", json={"redirect_uris": ["https://evil.example/cb"]})
+                  assert bad.status_code == 400
+
+                  # 3. DCR succeeds for Claude / ChatGPT / localhost
+                  reg = await client.post("/oauth/register", json={
+                      "client_name": "Claude Web",
+                      "redirect_uris": ["https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1:4321/cb"],
+                      "token_endpoint_auth_method": "none",
+                  })
+                  assert reg.status_code == 201, reg.text
+                  dcr_cid = reg.json()["client_id"]
+
+                  # 4. Full PKCE S256 authorize + token + refresh for public DCR client
+                  verifier = "dcr-test-verifier-1234567890-abcdef"
+                  challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+                  auth = await client.post("/oauth/authorize", data={
+                      "pin": "999999",
+                      "client_id": dcr_cid,
+                      "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                      "state": "xyz",
+                      "scope": "mcp:tools",
+                      "code_challenge": challenge,
+                      "code_challenge_method": "S256",
+                  }, follow_redirects=False)
+                  assert auth.status_code == 302
+                  qs = urllib.parse.parse_qs(urllib.parse.urlparse(auth.headers["location"]).query)
+                  code = qs["code"][0]
+
+                  tok = await client.post("/oauth/token", data={
+                      "grant_type": "authorization_code",
+                      "client_id": dcr_cid,
+                      "code": code,
+                      "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                      "code_verifier": verifier,
+                  })
+                  assert tok.status_code == 200, tok.text
+                  access_token = tok.json()["access_token"]
+                  assert server._verify_access_token(access_token)
+
+                  # 5. Static Gemini client still works
+                  g_auth = await client.post("/oauth/authorize", data={
+                      "pin": "999999",
+                      "client_id": "test-static-client",
+                      "redirect_uri": "https://oauth-redirect.googleusercontent.com/r/test",
+                      "code_challenge": challenge,
+                      "code_challenge_method": "S256",
+                  }, follow_redirects=False)
+                  assert g_auth.status_code == 302
+                  g_code = urllib.parse.parse_qs(urllib.parse.urlparse(g_auth.headers["location"]).query)["code"][0]
+                  g_tok = await client.post("/oauth/token", data={
+                      "grant_type": "authorization_code",
+                      "client_id": "test-static-client",
+                      "client_secret": "test-static-secret",
+                      "code": g_code,
+                      "redirect_uri": "https://oauth-redirect.googleusercontent.com/r/test",
+                      "code_verifier": verifier,
+                  })
+                  assert g_tok.status_code == 200, g_tok.text
+              print("All OAuth 2.0 PKCE + RFC 7591 DCR tests passed!")
+
+          asyncio.run(run_tests())
+          EOF

@@ -57,8 +57,17 @@ ALLOWED_REDIRECT_PREFIXES = (
     "https://oauth-redirect.googleusercontent.com/",
     "https://oauth-redirect-sandbox.googleusercontent.com/",
     "https://oauth-redirect-test.googleusercontent.com/",
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://platform.openai.com/apps-manage/oauth",
 )
-EXTRA_REDIRECT_URI = os.environ.get("ALLOWED_REDIRECT_URI", "").strip()
+EXTRA_REDIRECT_URIS = {
+    u.strip()
+    for u in os.environ.get("ALLOWED_REDIRECT_URI", "").split(",")
+    if u.strip()
+}
+MAX_DCR_CLIENTS = 64
 
 STATE_DIR = Path(os.environ.get("MCP_STATE_DIR", str(Path.home() / ".config" / "gemini-wsl-mcp"))).expanduser().resolve()
 STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -127,25 +136,46 @@ def _resolve_ssh_target(host: str, user: str = "root", port: int = 22) -> tuple[
 # ---------------------------------------------------------------------------
 def _load_tokens() -> dict[str, dict[str, Any]]:
     if not TOKEN_STORE_PATH.exists():
-        return {"access_tokens": {}, "refresh_tokens": {}}
+        return {"access_tokens": {}, "refresh_tokens": {}, "clients": {}}
     try:
         data = json.loads(TOKEN_STORE_PATH.read_text(encoding="utf-8"))
         return {
             "access_tokens": data.get("access_tokens", {}),
             "refresh_tokens": data.get("refresh_tokens", {}),
+            "clients": data.get("clients", {}),
         }
     except Exception:
-        return {"access_tokens": {}, "refresh_tokens": {}}
+        return {"access_tokens": {}, "refresh_tokens": {}, "clients": {}}
 
 
 def _save_tokens(data: dict[str, dict[str, Any]]) -> None:
     now = time.time()
-    data["access_tokens"] = {k: v for k, v in data["access_tokens"].items() if v.get("exp", 0) > now}
-    data["refresh_tokens"] = {k: v for k, v in data["refresh_tokens"].items() if v.get("exp", 0) > now}
+    data["access_tokens"] = {k: v for k, v in data.get("access_tokens", {}).items() if v.get("exp", 0) > now}
+    data["refresh_tokens"] = {k: v for k, v in data.get("refresh_tokens", {}).items() if v.get("exp", 0) > now}
+    clients = data.get("clients", {})
+    if len(clients) > MAX_DCR_CLIENTS:
+        sorted_ids = sorted(clients, key=lambda cid: clients[cid].get("created_at", 0))
+        for cid in sorted_ids[:-MAX_DCR_CLIENTS]:
+            clients.pop(cid, None)
+    data["clients"] = clients
     tmp_path = TOKEN_STORE_PATH.with_suffix(".tmp")
     tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.chmod(tmp_path, 0o600)
     tmp_path.replace(TOKEN_STORE_PATH)
+
+
+def _get_registered_client(client_id: str) -> dict[str, Any] | None:
+    if not client_id:
+        return None
+    if OAUTH_CLIENT_ID and hmac.compare_digest(client_id, OAUTH_CLIENT_ID):
+        return {
+            "client_id": OAUTH_CLIENT_ID,
+            "client_secret": OAUTH_CLIENT_SECRET,
+            "token_endpoint_auth_method": "client_secret_post",
+            "is_static": True,
+        }
+    store = _load_tokens()
+    return store.get("clients", {}).get(client_id)
 
 
 def _issue_token_pair(client_id: str, scope: str) -> dict[str, Any]:
@@ -184,9 +214,14 @@ def _verify_access_token(token: str) -> bool:
 def _is_redirect_uri_allowed(uri: str) -> bool:
     if not uri:
         return False
-    if EXTRA_REDIRECT_URI and uri == EXTRA_REDIRECT_URI:
+    if uri in EXTRA_REDIRECT_URIS:
         return True
-    return any(uri.startswith(prefix) for prefix in ALLOWED_REDIRECT_PREFIXES)
+    if any(uri.startswith(prefix) for prefix in ALLOWED_REDIRECT_PREFIXES):
+        return True
+    parsed = urlparse(uri)
+    if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1"):
+        return True
+    return False
 
 
 def _base_url(request: Request) -> str:
@@ -873,12 +908,60 @@ async def oauth_authorization_server(request: Request) -> Response:
         "issuer": base,
         "authorization_endpoint": f"{base}/oauth/authorize",
         "token_endpoint": f"{base}/oauth/token",
+        "registration_endpoint": f"{base}/oauth/register",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
+        "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "none"],
         "scopes_supported": ["mcp:tools"],
     })
+
+
+async def oauth_register(request: Request) -> Response:
+    """RFC 7591 Dynamic Client Registration for Claude, ChatGPT Connectors, and mcp-remote."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_client_metadata"}, status_code=400)
+
+    redirect_uris = body.get("redirect_uris")
+    if not isinstance(redirect_uris, list) or not redirect_uris or not all(
+        isinstance(u, str) and _is_redirect_uri_allowed(u) for u in redirect_uris
+    ):
+        return JSONResponse(
+            {"error": "invalid_redirect_uri", "error_description": "All redirect_uris must be allowlisted."},
+            status_code=400,
+        )
+
+    auth_method = str(body.get("token_endpoint_auth_method", "none"))
+    if auth_method not in ("none", "client_secret_post", "client_secret_basic"):
+        return JSONResponse({"error": "invalid_client_metadata"}, status_code=400)
+
+    client_id = f"dcr-{secrets.token_urlsafe(16)}"
+    client_secret = "" if auth_method == "none" else secrets.token_urlsafe(32)
+    client_name = str(body.get("client_name", "MCP Client"))[:120]
+    now = int(time.time())
+
+    record: dict[str, Any] = {
+        "client_id": client_id,
+        "client_name": client_name,
+        "redirect_uris": redirect_uris,
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": auth_method,
+        "client_id_issued_at": now,
+        "created_at": now,
+    }
+    if client_secret:
+        record["client_secret"] = client_secret
+        record["client_secret_expires_at"] = 0
+
+    store = _load_tokens()
+    store["clients"][client_id] = record
+    _save_tokens(store)
+
+    resp = {k: v for k, v in record.items() if k != "created_at"}
+    return JSONResponse(resp, status_code=201)
 
 
 async def oauth_authorize(request: Request) -> Response:
@@ -891,10 +974,15 @@ async def oauth_authorize(request: Request) -> Response:
         code_challenge = params.get("code_challenge", "")
         code_challenge_method = params.get("code_challenge_method", "")
 
-        if not hmac.compare_digest(client_id, OAUTH_CLIENT_ID):
+        client = _get_registered_client(client_id)
+        if not client:
             return HTMLResponse("<h3>Invalid client_id</h3>", status_code=400)
         if not _is_redirect_uri_allowed(redirect_uri):
             return HTMLResponse(f"<h3>Disallowed redirect_uri: {html.escape(redirect_uri)}</h3>", status_code=400)
+        if not client.get("is_static") and redirect_uri not in client.get("redirect_uris", []):
+            return HTMLResponse("<h3>redirect_uri not registered for this client</h3>", status_code=400)
+        if client.get("token_endpoint_auth_method") == "none" and not code_challenge:
+            return HTMLResponse("<h3>PKCE code_challenge required for public clients</h3>", status_code=400)
 
         mode_label = "UNRESTRICTED" if UNRESTRICTED_MODE else "SAFE"
         page = f"""<!doctype html>
@@ -945,8 +1033,13 @@ button{{background:#1a73e8;color:#ffffff;border:none;cursor:pointer;font-weight:
 
     if not hmac.compare_digest(pin, ADMIN_PIN):
         return HTMLResponse("<h3>Invalid Admin PIN</h3>", status_code=403)
-    if not hmac.compare_digest(client_id, OAUTH_CLIENT_ID) or not _is_redirect_uri_allowed(redirect_uri):
+    client = _get_registered_client(client_id)
+    if not client or not _is_redirect_uri_allowed(redirect_uri):
         return HTMLResponse("<h3>Invalid client_id or redirect_uri</h3>", status_code=400)
+    if not client.get("is_static") and redirect_uri not in client.get("redirect_uris", []):
+        return HTMLResponse("<h3>redirect_uri not registered for this client</h3>", status_code=400)
+    if client.get("token_endpoint_auth_method") == "none" and not code_challenge:
+        return HTMLResponse("<h3>PKCE code_challenge required for public clients</h3>", status_code=400)
 
     code = secrets.token_urlsafe(32)
     AUTH_CODES[code] = {
@@ -982,11 +1075,13 @@ async def oauth_token(request: Request) -> Response:
         except Exception:
             return JSONResponse({"error": "invalid_client"}, status_code=401)
 
-    if not (
-        hmac.compare_digest(client_id, OAUTH_CLIENT_ID)
-        and hmac.compare_digest(client_secret, OAUTH_CLIENT_SECRET)
-    ):
+    client = _get_registered_client(client_id)
+    if not client:
         return JSONResponse({"error": "invalid_client"}, status_code=401)
+    if client.get("token_endpoint_auth_method") != "none":
+        expected_secret = str(client.get("client_secret", ""))
+        if not expected_secret or not hmac.compare_digest(client_secret, expected_secret):
+            return JSONResponse({"error": "invalid_client"}, status_code=401)
 
     grant_type = str(body.get("grant_type", ""))
 
@@ -998,8 +1093,12 @@ async def oauth_token(request: Request) -> Response:
         record = AUTH_CODES.pop(code, None)
         if not record or record["exp"] < time.time():
             return JSONResponse({"error": "invalid_grant"}, status_code=400)
+        if record["client_id"] != client_id:
+            return JSONResponse({"error": "invalid_grant"}, status_code=400)
         if redirect_uri and record["redirect_uri"] != redirect_uri:
             return JSONResponse({"error": "invalid_grant"}, status_code=400)
+        if client.get("token_endpoint_auth_method") == "none" and not record.get("code_challenge"):
+            return JSONResponse({"error": "invalid_grant", "error_description": "PKCE required"}, status_code=400)
 
         if record.get("code_challenge"):
             digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
@@ -1013,7 +1112,7 @@ async def oauth_token(request: Request) -> Response:
         refresh_token = str(body.get("refresh_token", ""))
         store = _load_tokens()
         entry = store["refresh_tokens"].pop(refresh_token, None)
-        if not entry or entry.get("exp", 0) < time.time():
+        if not entry or entry.get("exp", 0) < time.time() or entry.get("client_id") != client_id:
             return JSONResponse({"error": "invalid_grant"}, status_code=400)
         _save_tokens(store)
         return JSONResponse(_issue_token_pair(client_id, entry.get("scope", "mcp:tools")))
@@ -1059,6 +1158,7 @@ app = Starlette(
         Route("/.well-known/oauth-protected-resource", oauth_protected_resource, methods=["GET"]),
         Route("/.well-known/oauth-protected-resource/mcp", oauth_protected_resource, methods=["GET"]),
         Route("/.well-known/oauth-authorization-server", oauth_authorization_server, methods=["GET"]),
+        Route("/oauth/register", oauth_register, methods=["POST"]),
         Route("/oauth/authorize", oauth_authorize, methods=["GET", "POST"]),
         Route("/oauth/token", oauth_token, methods=["POST"]),
         Mount("/", app=mcp_http_app),
