@@ -12,7 +12,7 @@
   <a href="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml"><img src="https://github.com/cqkking/gemini-wsl-mcp/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp"><img src="https://glama.ai/mcp/servers/cqkking/gemini-wsl-mcp/badges/score.svg" alt="Glama MCP Score" height="20" /></a>
   <a href="https://mcpservers.org/servers/cqkking/gemini-wsl-mcp"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org" height="20" /></a>
-  <a href="https://m8ven.ai/mcp/cqkking/gemini-wsl-mcp?s=readme"><img src="https://m8ven.ai/badge/mcp/cqkking/gemini-wsl-mcp?variant=verified" alt="M8ven Verified" height="20" /></a>
+  <a href="https://m8ven.ai/mcp/cqkking-gemini-wsl-mcp-umq86y?s=readme"><img src="https://m8ven.ai/badge/mcp/cqkking-gemini-wsl-mcp-umq86y?v=1515aa32af99dd56370972e981731969" alt="M8ven Score" height="20" /></a>
   <a href="https://github.com/cqkking/gemini-wsl-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/cqkking/gemini-wsl-mcp?color=10B981" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
